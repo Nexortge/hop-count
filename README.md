@@ -155,6 +155,11 @@ samples of 150 searches the slowest took 9 to 15 ms.
   spacing, radii, text styles) are the Tailwind theme in `web/src/index.css`,
   and its components are in `web/src/components/`. The fonts are Archivo
   Black and Geist, served from the page itself (no font CDN).
+- The logo is a spinning record in plain WebGL, without a 3D library
+  (`web/src/components/record-gl.ts`). It draws only while it moves and is in
+  view; without WebGL, or when the browser takes WebGL away, the flat SVG
+  record (`RecordLogo`) shows instead. jsdom has no WebGL, so the page tests
+  see the flat record; `Record.test.tsx` replaces the WebGL part with a fake.
 
 ## Layout
 

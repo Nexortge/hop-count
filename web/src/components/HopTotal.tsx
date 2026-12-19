@@ -1,17 +1,14 @@
 import type { ReactNode } from 'react'
 import { checkedText, hopsWord } from '../text'
-import { RecordLogo } from './RecordLogo'
 
 /**
- * The record next to the result, with a sign on its label (none while searching). Its size is
- * --record: a fifth of the screen, at most 240px.
+ * The place of the record next to the result, with room for what goes next
+ * to it. The record itself is not in it: the one record of the page flies
+ * here from the start screen (see `RecordLayer` in App). Its size is --record.
  */
-export function ResultRecord({ sign, children }: { sign?: string; children?: ReactNode }) {
+export function RecordSpot({ children }: { children?: ReactNode }) {
   return (
-    <div className="relative flex h-(--record) items-center pl-[calc(var(--record)*1.06)] [--record:min(240px,19vw)] max-[860px]:[--record:176px]">
-      <div className="absolute top-0 left-[calc(var(--record)*-0.035)] size-(--record)">
-        <RecordLogo sign={sign} />
-      </div>
+    <div data-record-spot className="relative flex h-(--record) items-center pl-[calc(var(--record)*1.06)]">
       {children}
     </div>
   )
@@ -20,13 +17,13 @@ export function ResultRecord({ sign, children }: { sign?: string; children?: Rea
 /** The core of the result: the number of hops on the record, and how much the search looked at. */
 export function HopTotal({ hops, checked }: { hops: number; checked: number }) {
   return (
-    <ResultRecord sign={String(hops)}>
+    <RecordSpot>
       <h2 className="type-relation-lg text-[calc(var(--record)*0.233)] leading-none">
         <span className="sr-only">{hops}</span> {hopsWord(hops)}
       </h2>
       <p className="type-meta absolute top-[calc(var(--record)*0.66)] right-0 left-[calc(var(--record)*1.06)] text-ink-muted tabular-nums">
         {checkedText(checked)}
       </p>
-    </ResultRecord>
+    </RecordSpot>
   )
 }

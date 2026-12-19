@@ -4,12 +4,13 @@ import { NoPath } from './components/NoPath'
 import { HopTotal } from './components/HopTotal'
 import { PathChain } from './components/PathChain'
 import { PathSearch } from './components/PathSearch'
+import { Record } from './components/Record'
 import { RecordLogo } from './components/RecordLogo'
 import { RelationKey } from './components/RelationKey'
 import { RESULT_GRID, RESULT_SIDE } from './components/layout'
 import { SearchAnimation, type SearchAnswer } from './components/SearchAnimation'
 import { reducedMotion } from './motion'
-import { NOT_FOUND, SERVER_ERROR, TWO_DIFFERENT, pathAnnouncement, whichText } from './text'
+import { HOME, NOT_FOUND, SERVER_ERROR, TWO_DIFFERENT, pathAnnouncement, whichText } from './text'
 
 /**
  * One artist field: what was typed, the suggestions, the text those
@@ -44,6 +45,8 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   const [error, setError] = useState<string | null>(null)
   /** The start screen lasts until the first search, and comes back through the heading. */
   const [start, setStart] = useState(true)
+  /** The record flies from the start screen to the result; later searches leave it where it is. */
+  const [flight, setFlight] = useState(false)
   const toInput = useRef<HTMLInputElement>(null)
   const searches = useRef(0)
   const glide = useGlide()
@@ -56,6 +59,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   async function findPath(a: Artist, b: Artist) {
     const mine = ++searches.current
     const started = performance.now()
+    setFlight(start)
     setStart(false)
     setSearch({ id: mine, from: a, to: b })
     setResult(null)
@@ -85,6 +89,8 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   function home() {
     searches.current++
     setStart(true)
+    // The large record and name come back at the top.
+    window.scrollTo(0, 0)
     from.reset()
     to.reset()
     setResult(null)
@@ -115,9 +121,18 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
     retry()
   }
 
+  const page = useRef<HTMLElement>(null)
+  const header = useRef<HTMLElement>(null)
+  useRecordSpot(page, header)
+  const sign = result ? ('noPath' in result.response ? '?' : String(result.response.links.length)) : ''
+
   return (
-    <main className="mx-auto grid max-w-[1200px] gap-6 px-6 pt-5 pb-6 max-[860px]:gap-5 max-[860px]:p-4">
-      <Header start={start} onHome={home} />
+    <main
+      ref={page}
+      className="relative mx-auto grid max-w-[1200px] gap-6 px-6 pt-5 pb-6 [--record-start:min(320px,40vw)] [--record:min(240px,19vw)] max-[860px]:gap-5 max-[860px]:p-4 max-[860px]:[--record:176px]"
+    >
+      <RecordLayer place={start ? 'start' : search || result ? 'result' : 'away'} flight={flight} sign={sign} />
+      <Header ref={header} start={start} onHome={home} />
       <PathSearch
         from={from.props}
         to={{ ...to.props, note: to.props.note ?? (same ? TWO_DIFFERENT : undefined), inputRef: toInput }}
@@ -192,40 +207,112 @@ function DataSource() {
   return <p className="type-meta text-ink-muted">Data van Discogs</p>
 }
 
+type RecordPlace = 'start' | 'result' | 'away'
+
 /**
- * The name. On the start screen the record stands large next to it; after the
- * first search it is a small heading that leads back to the start.
+ * The one record of the page, in a layer of its own over the page: large on
+ * the start screen, next to the name; after a search in the place next to
+ * the result (`RecordSpot`), where it flies to; away while there is no
+ * result. The place next to the result is measured by `useRecordSpot`.
  */
-function Header({ start, onHome }: { start: boolean; onHome: () => void }) {
-  if (start) {
-    return (
-      <header className="flex h-(--record) items-center gap-[min(40px,4vw)] [--record:min(320px,40vw)]">
-        <div className="size-(--record) flex-none">
-          <RecordLogo />
-        </div>
-        <h1 className="font-sans text-[calc(var(--record)*0.4375)] leading-[0.92] font-medium tracking-[-0.04em] max-[860px]:text-[calc(var(--record)*0.4)]">
-          <span className="block">Hop</span> <span className="block">Count</span>
-        </h1>
-      </header>
-    )
-  }
+function RecordLayer({ place, flight, sign }: { place: RecordPlace; flight: boolean; sign: string }) {
+  const away = place === 'away'
   return (
-    <header className="h-10">
+    <div className="record-layer">
+      <div className={`record-place ${place}${flight ? ' flight' : ''}`} aria-hidden={away || undefined} inert={away}>
+        <Record sign={sign} away={away} />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Keeps --record-y on the page: how far under the small heading the record
+ * goes, to stand in the place next to the result. Measured from where that
+ * place would be without scrolling, as the side of the result stays in view.
+ */
+function useRecordSpot(page: RefObject<HTMLElement | null>, header: RefObject<HTMLElement | null>) {
+  const place = () => {
+    const spot = page.current?.querySelector('[data-record-spot]')
+    const side = spot?.closest('.result-side')
+    const grid = side?.parentElement
+    if (!page.current || !header.current || !spot || !side || !grid) return
+    const y =
+      grid.getBoundingClientRect().top -
+      header.current.getBoundingClientRect().bottom +
+      (spot.getBoundingClientRect().top - side.getBoundingClientRect().top)
+    page.current.style.setProperty('--record-y', `${y}px`)
+  }
+  useLayoutEffect(place)
+  useLayoutEffect(() => {
+    if (!page.current || typeof ResizeObserver !== 'function') return
+    const sizes = new ResizeObserver(place)
+    sizes.observe(page.current)
+    return () => sizes.disconnect()
+  }, [])
+}
+
+type HeaderProps = { ref: RefObject<HTMLElement | null>; start: boolean; onHome: () => void }
+
+/**
+ * The name. On the start screen it stands large next to the record; after the
+ * first search it is a small heading that leads back to the start. Going from
+ * one to the other, "Hop" and "Count" each slide to their new place.
+ */
+function Header({ ref, start, onHome }: HeaderProps) {
+  useSlidingWords(ref, start)
+  return (
+    <header ref={ref} className={`heading${start ? ' start' : ''}`}>
       <h1 className="type-title">
+        {start && <span className="sr-only">Hop Count</span>}
         <button
           type="button"
-          aria-label="Hop Count, terug naar het begin"
+          aria-label={HOME}
+          aria-hidden={start || undefined}
+          tabIndex={start ? -1 : undefined}
+          disabled={start}
           onClick={onHome}
-          className="flex h-10 cursor-pointer items-center gap-3"
+          className="heading-small flex h-10 items-center gap-3 enabled:cursor-pointer"
         >
-          <span className="size-10 flex-none">
+          <span className="heading-mark size-10 flex-none">
             <RecordLogo />
           </span>
-          Hop Count
+          <span>
+            <span className="word">Hop</span> <span className="word">Count</span>
+          </span>
         </button>
       </h1>
+      <p className="heading-name" aria-hidden>
+        <span className="word">Hop</span>
+        <span className="word">Count</span>
+      </p>
     </header>
   )
+}
+
+/** "Hop" and "Count" slide and grow or shrink from the large name to the small heading, and back. */
+function useSlidingWords(header: RefObject<HTMLElement | null>, start: boolean) {
+  const was = useRef(start)
+  useLayoutEffect(() => {
+    if (was.current === start) return
+    was.current = start
+    if (!header.current || reducedMotion()) return
+    const small = [...header.current.querySelectorAll<HTMLElement>('.heading-small .word')]
+    const large = [...header.current.querySelectorAll<HTMLElement>('.heading-name .word')]
+    const [from, to] = start ? [small, large] : [large, small]
+    to.forEach((word, i) => {
+      const a = from[i]?.getBoundingClientRect()
+      const b = word.getBoundingClientRect()
+      if (!a || !b.height || typeof word.animate !== 'function') return
+      word.animate(
+        [
+          { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.height / b.height})` },
+          { transform: 'none' },
+        ],
+        { duration: 180, easing: 'cubic-bezier(.2,0,0,1)' },
+      )
+    })
+  }, [header, start])
 }
 
 /**

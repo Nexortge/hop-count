@@ -427,3 +427,49 @@ describe('the search animation', () => {
     expect(screen.queryByTestId('search-animation')).not.toBeInTheDocument()
   })
 })
+
+describe('the record', () => {
+  const record = () => screen.getByRole('button', { name: /^Hop Count, (zet|laat)/ })
+
+  it('stands large on the start screen, next to the name', () => {
+    renderApp(fakeApi({}))
+    expect(record()).toHaveAccessibleName('Hop Count, zet de plaat stil')
+    expect(record()).not.toHaveTextContent(/\d|\?/)
+  })
+
+  it('stops and spins again when clicked', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({}))
+    await user.click(record())
+    expect(record()).toHaveAccessibleName('Hop Count, laat de plaat draaien')
+    await user.click(record())
+    expect(record()).toHaveAccessibleName('Hop Count, zet de plaat stil')
+  })
+
+  it('carries the number of hops on its label next to the path', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    await screen.findByRole('heading', { name: '3 hops' })
+    expect(record()).toHaveTextContent('3')
+  })
+
+  it('carries a question mark when there is no path', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-6': NO_PATH }))
+    await search(user, DRAKE, VERA)
+    await screen.findByRole('heading', { name: 'Geen pad gevonden' })
+    expect(record()).toHaveTextContent('?')
+  })
+
+  it('goes away while there is no path to stand next to, and comes back on the start screen', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-6': NO_PATH }))
+    await search(user, DRAKE, VERA)
+    await user.click(await screen.findByRole('button', { name: 'Kies een andere artiest' }))
+    expect(screen.queryByRole('button', { name: /^Hop Count, (zet|laat)/ })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Hop Count, terug naar het begin' }))
+    expect(record()).toBeInTheDocument()
+  })
+})

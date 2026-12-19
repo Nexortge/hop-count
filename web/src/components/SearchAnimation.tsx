@@ -3,7 +3,7 @@ import type { Artist, SearchTrace } from '../api'
 import { RESULT_GRID, RESULT_SIDE } from './layout'
 import { nextFrame, reducedMotion } from '../motion'
 import { COUNTING_WORDS, formatCount } from '../text'
-import { ResultRecord } from './HopTotal'
+import { RecordSpot } from './HopTotal'
 import { ChainArtist, ChainGap, NARROW_CHAIN } from './PathChain'
 import { Portrait } from './Portrait'
 
@@ -67,8 +67,8 @@ export function SearchAnimation({ from, to, answer }: SearchAnimationProps) {
       data-testid="search-animation"
       className={RESULT_GRID}
     >
-      <div className={RESULT_SIDE}>
-        <ResultRecord>
+      <div className={`result-side ${RESULT_SIDE}`}>
+        <RecordSpot>
           <p>
             <span
               ref={counter}
@@ -76,7 +76,7 @@ export function SearchAnimation({ from, to, answer }: SearchAnimationProps) {
             />
             <span className="type-meta text-ink-muted">{COUNTING_WORDS}</span>
           </p>
-        </ResultRecord>
+        </RecordSpot>
       </div>
       <div className="@container">
         <div className={`grid ${NARROW_CHAIN}`}>

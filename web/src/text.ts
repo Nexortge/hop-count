@@ -51,3 +51,9 @@ export const searchFromText = (name: string) => `Zoek vanaf ${name}`
 export const LEGEND = 'legenda'
 
 export const SERVER_ERROR = 'De server gaf geen antwoord. Probeer het opnieuw.'
+
+/** The record: clicking it stops it, or lets it spin again. */
+export const recordText = (paused: boolean) =>
+  paused ? 'Hop Count, laat de plaat draaien' : 'Hop Count, zet de plaat stil'
+
+export const HOME = 'Hop Count, terug naar het begin'

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Artist } from '../api'
 import { Button } from './Button'
-import { ResultRecord } from './HopTotal'
+import { RecordSpot } from './HopTotal'
 import { ChainArtist, ChainGap, NARROW_CHAIN } from './PathChain'
 
 type NoPathProps = {
@@ -13,12 +13,12 @@ type NoPathProps = {
   children?: ReactNode
 }
 
-/** No path: the record with a question mark, and the two artists with a cross between them. */
+/** No path: the place of the record (with a question mark), and the two artists with a cross between them. */
 export function NoPath({ from, to, onRetry, children }: NoPathProps) {
   return (
     <>
       <div className="result-side grid content-start justify-items-start gap-4">
-        <ResultRecord sign="?" />
+        <RecordSpot />
         <h2 className="type-name-md">Geen pad gevonden</h2>
         <Button variant="secondary" onClick={onRetry}>
           Kies een andere artiest
