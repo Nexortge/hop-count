@@ -144,6 +144,26 @@ pub fn read_raw(
     path: &Path,
     mut on_record: impl FnMut(RawRecord) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
+    read_until(path, |record| on_record(record).map(|()| true))
+}
+
+/// Reads only the artists from the intermediate file: phase A writes them
+/// first, so this stops at the first record that is not an artist.
+pub fn read_raw_artists(
+    path: &Path,
+    mut on_artist: impl FnMut(RawArtist) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    read_until(path, |record| match record {
+        RawRecord::Artist(artist) => on_artist(artist).map(|()| true),
+        _ => Ok(false),
+    })
+}
+
+/// Reads records until the end of the file or until `on_record` returns false.
+fn read_until(
+    path: &Path,
+    mut on_record: impl FnMut(RawRecord) -> anyhow::Result<bool>,
+) -> anyhow::Result<()> {
     let file = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     let mut input = BufReader::with_capacity(1 << 20, file);
     let mut header = [0u8; 12];
@@ -173,7 +193,9 @@ pub fn read_raw(
         input
             .read_exact(&mut buf)
             .with_context(|| format!("{} is truncated", path.display()))?;
-        on_record(postcard::from_bytes(&buf)?)?;
+        if !on_record(postcard::from_bytes(&buf)?)? {
+            break;
+        }
     }
     Ok(())
 }

@@ -8,12 +8,17 @@
 //!   the track has at most three artists; otherwise the connection is kept
 //!   with a flag but not used for paths;
 //! - every producer and member is connected to every main artist.
+//!
+//! Before that, the artists come in from the artists dump (see
+//! [`crate::artists`]): aliases are merged, and members are connected with
+//! their group.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use graph::{Evidence, Kind, NetworkBuilder};
+use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder};
 
+use crate::artists::{AliasClusters, ArtistsDump, display_name};
 use crate::raw::{RawCredit, RawRecord, RawRelease, RawTrack, read_raw};
 use crate::role_table::{JoinKind, RoleKind, RoleTable, normalize_join};
 use crate::roles::{Tally, base_role, split_roles};
@@ -38,6 +43,10 @@ pub struct BuildSummary {
     pub unclassified_roles: usize,
     /// Number of different joins not in the role table.
     pub unclassified_joins: usize,
+    /// Number of clusters of aliases merged into one artist.
+    pub alias_clusters: usize,
+    /// Number of aliases in the largest such cluster.
+    pub largest_alias_cluster: usize,
 }
 
 /// Builds the network from the intermediate file in `build_dir` with the
@@ -45,16 +54,32 @@ pub struct BuildSummary {
 /// of unclassified roles and joins.
 pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result<BuildSummary> {
     let raw_path = build_dir.join(crate::raw::RAW_FILE);
+    let clusters = AliasClusters::read(&raw_path)?;
     let mut builder = NetworkBuilder::new();
-    let mut rules = Rules::new(role_table);
+    let mut artists = ArtistsDump::new(&clusters);
+    let mut rules = Rules::new(role_table, &clusters);
+    // Phase A writes the artists first; members are connected once they
+    // are all in.
+    let mut members_connected = false;
     read_raw(&raw_path, |record| {
-        match record {
-            RawRecord::Artist(artist) => builder.add_artist(artist.id, &artist.name),
-            RawRecord::Master(_) => {}
-            RawRecord::Release(release) => rules.connect(&mut builder, &release),
+        if let RawRecord::Artist(artist) = record {
+            artists.add(&mut builder, artist);
+            return Ok(());
+        }
+        if !members_connected {
+            artists.connect_members(&mut builder);
+            members_connected = true;
+        }
+        if let RawRecord::Release(release) = record {
+            artists.count_release(&release);
+            rules.connect(&mut builder, &release);
         }
         Ok(())
     })?;
+    if !members_connected {
+        artists.connect_members(&mut builder);
+    }
+    artists.finish(&mut builder);
 
     let network = builder.build();
     network.save(&build_dir.join(graph::NETWORK_FILE))?;
@@ -70,6 +95,8 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
         large_track_connections: network.large_track_connection_count(),
         unclassified_roles: rules.unclassified_roles.len(),
         unclassified_joins: rules.unclassified_joins.len(),
+        alias_clusters: clusters.count,
+        largest_alias_cluster: clusters.largest,
     })
 }
 
@@ -85,14 +112,33 @@ enum Part {
 /// An artist on a track, with the credit as printed on the record.
 #[derive(Clone, Debug)]
 struct Credited<'a> {
-    id: u32,
+    /// The id the artist is added under (see [`AliasClusters::key`]).
+    id: DiscogsId,
     name: &'a str,
     part: Part,
     credit: &'a str,
+    /// For a merged alias: its own id and name.
+    alias: Option<(DiscogsId, &'a str)>,
+}
+
+impl<'a> Credited<'a> {
+    fn new(clusters: &AliasClusters, credit: &'a RawCredit, part: Part, text: &'a str) -> Self {
+        let name = display_name(&credit.name);
+        Credited {
+            id: clusters.key(credit.artist),
+            name,
+            part,
+            credit: text,
+            alias: clusters
+                .is_merged(credit.artist)
+                .then_some((credit.artist, name)),
+        }
+    }
 }
 
 struct Rules<'a> {
     table: &'a RoleTable,
+    clusters: &'a AliasClusters,
     /// Base roles not in the table, counted per credit.
     unclassified_roles: Tally,
     /// Normalized joins not in the table, counted per artist after the join.
@@ -100,9 +146,10 @@ struct Rules<'a> {
 }
 
 impl<'a> Rules<'a> {
-    fn new(table: &'a RoleTable) -> Self {
+    fn new(table: &'a RoleTable, clusters: &'a AliasClusters) -> Self {
         Rules {
             table,
+            clusters,
             unclassified_roles: Tally::default(),
             unclassified_joins: Tally::default(),
         }
@@ -153,6 +200,7 @@ impl<'a> Rules<'a> {
                 credit: String::new(),
                 album: Some(release.title.clone()),
                 year: release.year,
+                credited_as: Vec::new(),
             };
             for pair in pairs(cast, Level::Track) {
                 if pair.used {
@@ -168,6 +216,7 @@ impl<'a> Rules<'a> {
             credit: String::new(),
             album: None,
             year: release.year,
+            credited_as: Vec::new(),
         };
         for pair in pairs(&cast, Level::Release) {
             if !on_tracks.contains(&pair.key()) {
@@ -198,12 +247,7 @@ impl<'a> Rules<'a> {
                 }
             }
             if let Some(part) = part {
-                cast.push(Credited {
-                    id: credit.artist,
-                    name: &credit.name,
-                    part,
-                    credit: credit_text,
-                });
+                cast.push(Credited::new(self.clusters, credit, part, credit_text));
             }
         }
         cast
@@ -224,12 +268,7 @@ impl<'a> Rules<'a> {
                     continue;
                 }
             };
-            cast.push(Credited {
-                id: credit.artist,
-                name: &credit.name,
-                part,
-                credit: role,
-            });
+            cast.push(Credited::new(self.clusters, credit, part, role));
         }
         cast
     }
@@ -246,8 +285,10 @@ enum Level {
 
 /// Two artists to connect.
 struct Pair<'a> {
-    a: (u32, &'a str),
-    b: (u32, &'a str),
+    a: (DiscogsId, &'a str),
+    b: (DiscogsId, &'a str),
+    /// The aliases `a` and `b` were credited under, if merged.
+    aliases: [Option<(DiscogsId, &'a str)>; 2],
     kind: Kind,
     /// How `b` is credited.
     credit: &'a str,
@@ -263,6 +304,15 @@ impl Pair<'_> {
     fn add_to(&self, builder: &mut NetworkBuilder, evidence: &Evidence) {
         let evidence = Evidence {
             credit: self.credit.to_owned(),
+            credited_as: self
+                .aliases
+                .iter()
+                .flatten()
+                .map(|&(id, name)| CreditedAs {
+                    id,
+                    name: name.to_owned(),
+                })
+                .collect(),
             ..evidence.clone()
         };
         if self.used {
@@ -298,6 +348,7 @@ fn pairs<'c>(cast: &[Credited<'c>], level: Level) -> Vec<Pair<'c>> {
         let pair = Pair {
             a: (a.id, a.name),
             b: (b.id, b.name),
+            aliases: [a.alias, b.alias],
             kind,
             credit: b.credit,
             used,

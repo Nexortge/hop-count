@@ -35,4 +35,19 @@
 <artist><id>1005</id><name>B-Side Singer</name></artist>
 <artist><id>1033</id><name>Critical Point</name></artist>
 <artist><id>1034</id><name>Vikter Duplaix</name></artist>
+<artist><id>1040</id><name>Dave Grohl</name><realname>David Eric Grohl</realname><groups><name id="1041">Nirvana</name><name id="1048">Foo Fighters</name></groups></artist>
+<artist><id>1041</id><name>Nirvana</name><profile>US grunge band.</profile><members><name id="1042">Kurt Cobain</name><name id="1040">Dave Grohl</name></members></artist>
+<artist><id>1042</id><name>Kurt Cobain</name><realname>Kurt Donald Cobain</realname><groups><name id="1041">Nirvana</name></groups></artist>
+<artist><id>1043</id><name>Nirvana (2)</name><profile>UK psychedelic band.</profile><members><name id="1044">Patrick Campbell-Lyons</name></members></artist>
+<artist><id>1044</id><name>Patrick Campbell-Lyons</name><groups><name id="1043">Nirvana (2)</name></groups></artist>
+<artist><id>1048</id><name>Foo Fighters</name><members><name id="1040">Dave Grohl</name></members></artist>
+<artist><id>1045</id><name>Viktor Vaughn</name><realname>Daniel Dumile</realname><namevariations><name>Victor Vaughn</name></namevariations><aliases><name id="1046">MF DOOM</name><name id="1047">King Geedorah</name></aliases></artist>
+<artist><id>1046</id><name>MF DOOM</name><realname>Daniel Dumile</realname><namevariations><name>MF Doom</name><name>DOOM</name></namevariations><aliases><name id="1045">Viktor Vaughn</name><name id="1047">King Geedorah</name></aliases></artist>
+<artist><id>1047</id><name>King Geedorah</name><realname>Daniel Dumile</realname><aliases><name id="1045">Viktor Vaughn</name><name id="1046">MF DOOM</name></aliases></artist>
+<artist><id>1049</id><name>Apani B. Fly Emcee</name></artist>
+<artist><id>1050</id><name>Mr. James Barth &amp; A.D.</name><members><name id="1052">Alexi Delano</name><name id="1053">Mr. James Barth</name></members><aliases><name id="1051">Alexi Delano &amp; Cari Lekebusch</name></aliases></artist>
+<artist><id>1051</id><name>Alexi Delano &amp; Cari Lekebusch</name><members><name id="1052">Alexi Delano</name><name id="1054">Cari Lekebusch</name></members><aliases><name id="1050">Mr. James Barth &amp; A.D.</name></aliases></artist>
+<artist><id>1052</id><name>Alexi Delano</name><groups><name id="1050">Mr. James Barth &amp; A.D.</name><name id="1051">Alexi Delano &amp; Cari Lekebusch</name></groups></artist>
+<artist><id>1053</id><name>Mr. James Barth</name></artist>
+<artist><id>1054</id><name>Cari Lekebusch</name></artist>
 </artists>

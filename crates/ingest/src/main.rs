@@ -88,6 +88,10 @@ fn main() -> anyhow::Result<()> {
             built.unclassified_joins,
             cli.build.join(ingest::UNCLASSIFIED_JOINS_FILE).display(),
         );
+        println!(
+            "Aliases: {} clusters merged into one artist each, the largest with {} aliases",
+            built.alias_clusters, built.largest_alias_cluster,
+        );
     }
     Ok(())
 }

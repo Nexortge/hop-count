@@ -78,6 +78,10 @@ struct LinkJson {
     /// Number of other tracks the two made together. Always 0 for now:
     /// counting unique tracks comes in a later ticket (05/06).
     others: u32,
+    /// The alias one of the two was credited under, such as "Viktor Vaughn";
+    /// the second artist's alias if both were.
+    #[serde(rename = "as", skip_serializing_if = "Option::is_none")]
+    credited_as: Option<String>,
 }
 
 impl From<graph::Hop<'_>> for LinkJson {
@@ -93,6 +97,7 @@ impl From<graph::Hop<'_>> for LinkJson {
             album: hop.evidence.album.clone(),
             year: hop.evidence.year,
             others: 0,
+            credited_as: hop.to_as.or(hop.from_as).map(str::to_owned),
         }
     }
 }

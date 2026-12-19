@@ -5,6 +5,7 @@
 //!   intermediate file and the role count;
 //! - phase B ([`build`]) reads the intermediate file and builds the network.
 
+mod artists;
 mod dumps;
 mod phase_a;
 mod phase_b;

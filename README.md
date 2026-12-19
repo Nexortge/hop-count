@@ -36,6 +36,11 @@ This runs both phases and writes the result to `data/build/`:
 - **phase B** builds the network `data/build/network.bin` from them with
   the rules of the role table (`cargo run --release -p ingest -- build`).
   This way you can rebuild the network without reading the dumps again.
+  Phase B also takes the artists from the artists dump: members are
+  connected with their group, and aliases of one person (MF DOOM and
+  Viktor Vaughn) become one artist. Aliases are merged only when both have
+  the same real name in Discogs, or when one is named after the other's real
+  name, and never with a group that has a member list.
 
 Pick other folders with `--dumps` and `--build`, and another role table with
 `--roles`.
