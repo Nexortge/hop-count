@@ -13,6 +13,8 @@ export type ArtistFieldProps = {
   onSelect: (artist: Artist) => void
   /** A message under the field, such as "Niet gevonden in Discogs". */
   note?: string
+  /** Keep the list open, also without focus, until Escape: for the choice between namesakes. */
+  keepOpen?: boolean
   inputRef?: Ref<HTMLInputElement>
   className?: string
 }
@@ -22,11 +24,13 @@ export type ArtistFieldProps = {
  * combobox. Arrow keys move through the list, Enter picks, Escape closes.
  */
 export function ArtistField(props: ArtistFieldProps) {
-  const { label, value, options, onChange, onSelect, note, inputRef, className } = props
+  const { label, value, options, onChange, onSelect, note, keepOpen, inputRef, className } = props
   const id = useId()
   const [open, setOpen] = useState(false)
+  /** Escape closes the list, also one that is kept open; typing opens it again. */
+  const [closed, setClosed] = useState(false)
   const [active, setActive] = useState(0)
-  const shown = open && options.length > 0
+  const shown = ((keepOpen && !closed) || open) && options.length > 0
   const current = Math.min(active, options.length - 1)
 
   function pick(artist: Artist) {
@@ -39,12 +43,14 @@ export function ArtistField(props: ArtistFieldProps) {
       if (!options.length) return
       event.preventDefault()
       setOpen(true)
+      setClosed(false)
       if (shown) setActive((current + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length)
     } else if (event.key === 'Enter' && shown) {
       event.preventDefault()
       pick(options[current])
     } else if (event.key === 'Escape') {
       setOpen(false)
+      setClosed(true)
     }
   }
 
@@ -69,6 +75,7 @@ export function ArtistField(props: ArtistFieldProps) {
           aria-describedby={note ? `${id}-note` : undefined}
           onChange={(event) => {
             setOpen(true)
+            setClosed(false)
             setActive(0)
             onChange(event.target.value)
           }}

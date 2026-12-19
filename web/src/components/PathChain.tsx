@@ -1,5 +1,6 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { Artist, Link } from '../api'
+import { searchFromText } from '../text'
 import { HopLink } from './HopLink'
 import { Portrait } from './Portrait'
 import { RelationLine } from './RelationLine'
@@ -10,6 +11,8 @@ type PathChainProps = {
   links: Link[]
   /** Draw the path hop by hop, for a fresh result. */
   animate?: boolean
+  /** Search again from an artist in the path; offered for every artist but the from-artist. */
+  onPick?: (artist: Artist) => void
 }
 
 const ROW = 'grid grid-cols-[var(--spacing-portrait-lg)_minmax(0,1fr)] gap-4'
@@ -23,7 +26,7 @@ export const NARROW_CHAIN =
  * artists the line and the proof track of their hop. The colors run from the
  * from-artist to the to-artist.
  */
-export function PathChain({ artists, links, animate }: PathChainProps) {
+export function PathChain({ artists, links, animate, onPick }: PathChainProps) {
   const last = Math.max(1, artists.length - 1)
   return (
     <div className="@container">
@@ -39,7 +42,7 @@ export function PathChain({ artists, links, animate }: PathChainProps) {
           const next = artists[i + 1]
           return [
             <li key={`artist-${i}`}>
-              <ChainArtist artist={artist} tone={i / last} />
+              <ChainArtist artist={artist} tone={i / last} onPick={i > 0 ? onPick : undefined} />
             </li>,
             link && next && (
               <li key={`hop-${i}`} className={ROW} style={{ '--i': i } as CSSProperties}>
@@ -58,14 +61,51 @@ export function PathChain({ artists, links, animate }: PathChainProps) {
   )
 }
 
+type ChainArtistProps = {
+  artist: Artist
+  tone: number
+  /** Makes the artist a button that searches again from them. */
+  onPick?: (artist: Artist) => void
+}
+
 /** An artist in a chain: their portrait in the color of their place on the path, and their name. */
-export function ChainArtist({ artist, tone }: { artist: Artist; tone: number }) {
-  return (
-    <div className={`${ROW} items-center`}>
+export function ChainArtist({ artist, tone, onPick }: ChainArtistProps) {
+  const content = (
+    <>
       <Portrait name={artist.name} src={artist.image} tone={tone} />
       <p className="type-name-lg [overflow-wrap:anywhere] text-balance @max-[560px]:text-[26px] @max-[560px]:leading-8 @max-[560px]:tracking-[-0.02em]">
         {artist.name}
       </p>
+    </>
+  )
+  if (!onPick) return <div className={`chain-artist ${ROW} items-center`}>{content}</div>
+  const label = searchFromText(artist.name)
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() => onPick(artist)}
+      className={`chain-artist ${ROW} w-full cursor-pointer items-center rounded-full text-left [&_p]:transition-colors hover:[&_p]:text-white`}
+    >
+      {content}
+    </button>
+  )
+}
+
+/**
+ * The room between two artists who are not (yet) joined: a grey line, with
+ * something in the middle, such as the cross of "no path".
+ */
+export function ChainGap({ middle, aside }: { middle: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="grid h-[188px] grid-cols-[var(--spacing-portrait-lg)_minmax(0,1fr)] items-center gap-4">
+      <span className="flex h-full flex-col items-center gap-2 py-2">
+        <i className="w-path-width flex-1 bg-border" />
+        {middle}
+        {middle && <i className="w-path-width flex-1 bg-border" />}
+      </span>
+      {aside}
     </div>
   )
 }

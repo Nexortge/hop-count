@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { Artist } from '../api'
 import { Button } from './Button'
 import { ResultRecord } from './HopTotal'
-import { ChainArtist, NARROW_CHAIN } from './PathChain'
+import { ChainArtist, ChainGap, NARROW_CHAIN } from './PathChain'
 
 type NoPathProps = {
   from: Artist
@@ -17,7 +17,7 @@ type NoPathProps = {
 export function NoPath({ from, to, onRetry, children }: NoPathProps) {
   return (
     <>
-      <div className="grid content-start justify-items-start gap-4">
+      <div className="result-side grid content-start justify-items-start gap-4">
         <ResultRecord sign="?" />
         <h2 className="type-name-md">Geen pad gevonden</h2>
         <Button variant="secondary" onClick={onRetry}>
@@ -28,15 +28,8 @@ export function NoPath({ from, to, onRetry, children }: NoPathProps) {
       <div className="@container">
         <div className={`grid ${NARROW_CHAIN}`}>
           <ChainArtist artist={from} tone={0} />
-          <div
-            aria-hidden
-            className="grid h-[188px] grid-cols-[var(--spacing-portrait-lg)_minmax(0,1fr)] items-center gap-4"
-          >
-            <span className="flex h-full flex-col items-center gap-2 py-2">
-              <i className="w-path-width flex-1 bg-border" />
-              <span className="no-path-cross" />
-              <i className="w-path-width flex-1 bg-border" />
-            </span>
+          <div aria-hidden>
+            <ChainGap middle={<span className="no-path-cross" />} />
           </div>
           <ChainArtist artist={to} tone={1} />
         </div>

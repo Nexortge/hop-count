@@ -7,17 +7,21 @@ export const LINK_TYPE_WORDS: Record<LinkType, string> = {
   member: 'bandlid',
 }
 
-const count = (n: number) => n.toLocaleString('nl-NL')
+/** Such as "8.577". */
+export const formatCount = (n: number) => n.toLocaleString('nl-NL')
 
 export const hopsWord = (hops: number) => (hops === 1 ? 'hop' : 'hops')
 
 /** Such as "8.577 verbindingen doorzocht". */
 export const checkedText = (checked: number) =>
-  `${count(checked)} ${checked === 1 ? 'verbinding' : 'verbindingen'} doorzocht`
+  `${formatCount(checked)} ${checked === 1 ? 'verbinding' : 'verbindingen'} doorzocht`
+
+/** Under the number that counts up while the search runs. */
+export const COUNTING_WORDS = 'verbindingen doorzocht'
 
 /** Such as "+7 andere nummers". */
 export const othersText = (others: number) =>
-  `+${count(others)} ${others === 1 ? 'ander nummer' : 'andere nummers'}`
+  `+${formatCount(others)} ${others === 1 ? 'ander nummer' : 'andere nummers'}`
 
 /** What a screen reader says about a path, such as "3 hops van Drake naar Nirvana". */
 export const pathAnnouncement = (hops: number, from: string, to: string) =>
@@ -29,7 +33,21 @@ export function detailText({ releases, from, to, partner }: ArtistDetail) {
   if (from !== undefined && to !== undefined) {
     parts.push(from === to ? `actief ${from}` : `actief ${from}–${to}`)
   }
-  parts.push(`${count(releases)} ${releases === 1 ? 'release' : 'releases'}`)
+  parts.push(`${formatCount(releases)} ${releases === 1 ? 'release' : 'releases'}`)
   if (partner) parts.push(`o.a. met ${partner}`)
   return parts.join(' · ')
 }
+
+/** The choice between namesakes, such as "Welke Nirvana?". */
+export const whichText = (name: string) => `Welke ${name}?`
+
+export const NOT_FOUND = 'Niet gevonden in Discogs'
+
+export const TWO_DIFFERENT = 'Kies twee verschillende artiesten.'
+
+/** On an artist in the path: search again from them. */
+export const searchFromText = (name: string) => `Zoek vanaf ${name}`
+
+export const LEGEND = 'legenda'
+
+export const SERVER_ERROR = 'De server gaf geen antwoord. Probeer het opnieuw.'

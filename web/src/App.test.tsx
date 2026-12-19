@@ -1,9 +1,10 @@
 // Seam 2: the web page against a fake API with fixed answers.
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Artist, HopCountApi, PathResponse } from './api'
 import { App } from './App'
+import { detailText } from './text'
 
 const artist = (id: number, name: string, releases = 100): Artist => ({
   id,
@@ -17,7 +18,9 @@ const DOOM = artist(3, 'MF DOOM')
 const GROHL = artist(4, 'Dave Grohl')
 const NIRVANA = artist(5, 'Nirvana')
 const VERA = artist(6, 'Vera Lindhout', 1)
-const ARTISTS = [DRAKE, KENDRICK, DOOM, GROHL, NIRVANA, VERA]
+/** The other Nirvana: a namesake. */
+const NIRVANA_UK: Artist = { id: 7, name: 'Nirvana', detail: { releases: 60, from: 1967, to: 1972 } }
+const ARTISTS = [DRAKE, KENDRICK, DOOM, GROHL, NIRVANA, VERA, NIRVANA_UK]
 
 /** A fake server: finds artists by the start of their name, and answers paths from a table. */
 function fakeApi(paths: Record<string, PathResponse>): HopCountApi {
@@ -61,14 +64,27 @@ const THREE_HOPS: PathResponse = {
 
 const NO_PATH: PathResponse = { noPath: true, visited: [], checked: 48960 }
 
-async function choose(user: ReturnType<typeof userEvent.setup>, field: 'van' | 'naar', who: Artist) {
+/** The page, with no search animation unless a test asks for one. */
+function renderApp(api: HopCountApi, searchTime = 0) {
+  return render(<App api={api} searchTime={searchTime} />)
+}
+
+type User = ReturnType<typeof userEvent.setup>
+
+async function choose(user: User, field: 'van' | 'naar', who: Artist) {
   const input = screen.getByRole('combobox', { name: field })
   await user.clear(input)
   await user.type(input, who.name)
-  await user.click(await screen.findByRole('option', { name: new RegExp(`^${who.name}`) }))
+  // Namesakes share a name: the detail line tells them apart.
+  const options = await screen.findAllByRole('option')
+  const option = options.find(
+    (o) => within(o).queryByText(who.name) && within(o).queryByText(detailText(who.detail)),
+  )
+  if (!option) throw new Error(`no option for ${who.name}`)
+  await user.click(option)
 }
 
-async function search(user: ReturnType<typeof userEvent.setup>, from: Artist, to: Artist) {
+async function search(user: User, from: Artist, to: Artist) {
   await choose(user, 'van', from)
   await choose(user, 'naar', to)
   await user.click(screen.getByRole('button', { name: 'Zoek pad' }))
@@ -76,7 +92,7 @@ async function search(user: ReturnType<typeof userEvent.setup>, from: Artist, to
 
 describe('the start screen', () => {
   it('shows the name, the search and where the data comes from', () => {
-    render(<App api={fakeApi({})} />)
+    renderApp(fakeApi({}))
     expect(screen.getByRole('heading', { name: /Hop Count/ })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'van' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'naar' })).toBeInTheDocument()
@@ -85,7 +101,7 @@ describe('the start screen', () => {
 
   it('only searches once both artists are chosen', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({})} />)
+    renderApp(fakeApi({}))
     const button = screen.getByRole('button', { name: 'Zoek pad' })
     expect(button).toBeDisabled()
     await choose(user, 'van', DRAKE)
@@ -96,7 +112,7 @@ describe('the start screen', () => {
 
   it('shows the detail line of each suggestion', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({})} />)
+    renderApp(fakeApi({}))
     await user.type(screen.getByRole('combobox', { name: 'van' }), 'Dra')
     const option = await screen.findByRole('option', { name: /^Drake/ })
     expect(option).toHaveTextContent('actief 2000–2024 · 340 releases')
@@ -104,14 +120,14 @@ describe('the start screen', () => {
 
   it('shows where the data comes from only while both fields are empty', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({})} />)
+    renderApp(fakeApi({}))
     await user.type(screen.getByRole('combobox', { name: 'van' }), 'Dra')
     expect(screen.queryByText('Data van Discogs')).not.toBeInTheDocument()
   })
 
   it('swaps from and to', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({})} />)
+    renderApp(fakeApi({}))
     await choose(user, 'van', DRAKE)
     await choose(user, 'naar', KENDRICK)
     await user.click(screen.getByRole('button', { name: 'Wissel van en naar om' }))
@@ -123,14 +139,14 @@ describe('the start screen', () => {
 describe('a path', () => {
   it('is read out to screen readers', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '1-2': ONE_HOP })} />)
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
     expect(await screen.findByText('1 hop van Drake naar Kendrick Lamar')).toBeInTheDocument()
   })
 
   it('shows the number of hops, the artists and the proof track of each hop', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '1-2': ONE_HOP })} />)
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
     const result = await screen.findByRole('region', { name: 'Resultaat' })
     expect(within(result).getByRole('heading', { name: '1 hop' })).toBeInTheDocument()
@@ -150,7 +166,7 @@ describe('a path', () => {
 
   it('names each kind of connection, the alias and a group without a shared track', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '3-5': THREE_HOPS })} />)
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
     const result = await screen.findByRole('region', { name: 'Resultaat' })
     expect(within(result).getByRole('heading', { name: '3 hops' })).toBeInTheDocument()
@@ -167,7 +183,7 @@ describe('a path', () => {
 
   it('still says where the data comes from', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '1-2': ONE_HOP })} />)
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
     const result = await screen.findByRole('region', { name: 'Resultaat' })
     expect(within(result).getByText('Data van Discogs')).toBeInTheDocument()
@@ -177,7 +193,7 @@ describe('a path', () => {
 describe('no path', () => {
   it('says so, also to screen readers', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '1-6': NO_PATH })} />)
+    renderApp(fakeApi({ '1-6': NO_PATH }))
     await search(user, DRAKE, VERA)
     const result = await screen.findByRole('region', { name: 'Resultaat' })
     expect(within(result).getByRole('heading', { name: 'Geen pad gevonden' })).toBeInTheDocument()
@@ -188,7 +204,7 @@ describe('no path', () => {
 
   it('lets you choose another artist', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '1-6': NO_PATH, '1-2': ONE_HOP })} />)
+    renderApp(fakeApi({ '1-6': NO_PATH, '1-2': ONE_HOP }))
     await search(user, DRAKE, VERA)
     await user.click(await screen.findByRole('button', { name: 'Kies een andere artiest' }))
 
@@ -205,7 +221,7 @@ describe('no path', () => {
 
   it('keeps the small heading after choosing another artist', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '1-6': NO_PATH })} />)
+    renderApp(fakeApi({ '1-6': NO_PATH }))
     await search(user, DRAKE, VERA)
     await user.click(await screen.findByRole('button', { name: 'Kies een andere artiest' }))
     expect(screen.getByRole('button', { name: 'Hop Count, terug naar het begin' })).toBeInTheDocument()
@@ -215,12 +231,203 @@ describe('no path', () => {
 describe('the heading', () => {
   it('leads back to the start screen', async () => {
     const user = userEvent.setup()
-    render(<App api={fakeApi({ '1-2': ONE_HOP })} />)
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
     await user.click(await screen.findByRole('button', { name: 'Hop Count, terug naar het begin' }))
     expect(screen.queryByRole('region', { name: 'Resultaat' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('')
     expect(screen.getByRole('combobox', { name: 'naar' })).toHaveValue('')
     expect(screen.getByText('Data van Discogs')).toBeInTheDocument()
+  })
+})
+
+describe('choosing an artist', () => {
+  it('asks which one is meant when namesakes share the name', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({}))
+    const to = screen.getByRole('combobox', { name: 'naar' })
+    await user.type(to, 'Nirvana')
+    expect(await screen.findByText('Welke Nirvana?')).toBeInTheDocument()
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options[0]).toHaveTextContent(detailText(NIRVANA.detail))
+    expect(options[1]).toHaveTextContent(detailText(NIRVANA_UK.detail))
+
+    // The choice stays open, also when the field loses focus.
+    await user.tab()
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+
+    // Escape closes it all the same; an arrow key opens it again.
+    await user.click(to)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+
+    await user.click(screen.getAllByRole('option')[1])
+    expect(to).toHaveValue('Nirvana')
+    expect(screen.queryByText('Welke Nirvana?')).not.toBeInTheDocument()
+    await choose(user, 'van', DRAKE)
+    expect(screen.getByRole('button', { name: 'Zoek pad' })).toBeEnabled()
+  })
+
+  it('says when a name is not in Discogs', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({}))
+    const from = screen.getByRole('combobox', { name: 'van' })
+    await user.type(from, 'Xylo')
+    expect(await screen.findByText('Niet gevonden in Discogs')).toBeInTheDocument()
+    await user.clear(from)
+    expect(screen.queryByText('Niet gevonden in Discogs')).not.toBeInTheDocument()
+  })
+
+  it('says nothing about a name of one or two letters while typing', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({}))
+    await user.type(screen.getByRole('combobox', { name: 'van' }), 'Xy')
+    await act(() => Promise.resolve())
+    expect(screen.queryByText('Niet gevonden in Discogs')).not.toBeInTheDocument()
+  })
+
+  it('asks for two different artists', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({}))
+    await choose(user, 'van', DRAKE)
+    await choose(user, 'naar', DRAKE)
+    expect(screen.getByText('Kies twee verschillende artiesten.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Zoek pad' })).toBeDisabled()
+    await choose(user, 'naar', KENDRICK)
+    expect(screen.queryByText('Kies twee verschillende artiesten.')).not.toBeInTheDocument()
+  })
+
+  it('works with the keyboard alone: arrows, Enter and Escape', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '4-1': { ...ONE_HOP, artists: [GROHL, DRAKE] } }))
+    const from = screen.getByRole('combobox', { name: 'van' })
+    await user.type(from, 'D')
+    expect(await screen.findAllByRole('option')).toHaveLength(2)
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Drake')
+
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Dave Grohl')
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Drake')
+    await user.keyboard('{ArrowUp}')
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Dave Grohl')
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    // Reopened, the list still points at the same artist.
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Dave Grohl')
+    await user.keyboard('{Enter}')
+    expect(from).toHaveValue('Dave Grohl')
+
+    const to = screen.getByRole('combobox', { name: 'naar' })
+    await user.click(to)
+    await user.keyboard('Dra')
+    await screen.findByRole('option', { selected: true })
+    await user.keyboard('{Enter}')
+    expect(to).toHaveValue('Drake')
+
+    // With both chosen, Enter searches.
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('heading', { name: '1 hop' })).toBeInTheDocument()
+  })
+})
+
+const TWO_HOPS: PathResponse = {
+  artists: [KENDRICK, GROHL, NIRVANA],
+  links: [THREE_HOPS.links[1], THREE_HOPS.links[2]],
+  visited: [],
+  checked: 3180,
+}
+
+describe('clicking an artist in the path', () => {
+  it('searches again from that artist', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS, '2-5': TWO_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    await user.click(await screen.findByRole('button', { name: 'Zoek vanaf Kendrick Lamar' }))
+    expect(await screen.findByRole('heading', { name: '2 hops' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Kendrick Lamar')
+    expect(screen.getByRole('combobox', { name: 'naar' })).toHaveValue('Nirvana')
+  })
+
+  it('makes the to-artist the from-artist and asks for a new to-artist', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    await user.click(await screen.findByRole('button', { name: 'Zoek vanaf Nirvana' }))
+    expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Nirvana')
+    const to = screen.getByRole('combobox', { name: 'naar' })
+    expect(to).toHaveValue('')
+    expect(to).toHaveFocus()
+    expect(screen.queryByRole('region', { name: 'Resultaat' })).not.toBeInTheDocument()
+  })
+
+  it('does not offer the from-artist, the search already starts there', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    await screen.findByRole('heading', { name: '3 hops' })
+    expect(screen.queryByRole('button', { name: 'Zoek vanaf MF DOOM' })).not.toBeInTheDocument()
+  })
+})
+
+describe('the legend', () => {
+  it('opens on hover and stays open once clicked', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    const legend = await screen.findByRole('button', { name: /legenda/ })
+    expect(legend).toHaveAttribute('aria-expanded', 'false')
+
+    await user.hover(legend)
+    expect(legend).toHaveAttribute('aria-expanded', 'true')
+    await user.unhover(legend)
+    expect(legend).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(legend)
+    await user.unhover(legend)
+    expect(legend).toHaveAttribute('aria-expanded', 'true')
+    await user.click(legend)
+    await user.unhover(legend)
+    expect(legend).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('names only the kinds of connection in the path', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
+    await search(user, DRAKE, KENDRICK)
+    const legend = await screen.findByRole('button', { name: /legenda/ })
+    expect(legend).toHaveTextContent('feature')
+    expect(legend).not.toHaveTextContent('productie')
+    expect(legend).not.toHaveTextContent('bandlid')
+  })
+})
+
+describe('the search animation', () => {
+  it('counts the connections and shows artists the search looked at', async () => {
+    const user = userEvent.setup()
+    let answer: (path: PathResponse) => void = () => {}
+    const api: HopCountApi = {
+      ...fakeApi({}),
+      findPath: () => new Promise((resolve) => (answer = resolve)),
+    }
+    renderApp(api, 400)
+    await search(user, DRAKE, KENDRICK)
+
+    const scan = await screen.findByTestId('search-animation')
+    expect(scan).toHaveTextContent('verbindingen doorzocht')
+    expect(within(scan).getByText('Drake')).toBeInTheDocument()
+    expect(within(scan).getByText('Kendrick Lamar')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Zoeken…')
+
+    act(() => answer({ ...ONE_HOP, visited: ['Pharrell Williams', 'Nile Rodgers'], checked: 8577 }))
+    expect(await within(scan).findByText(/Pharrell Williams|Nile Rodgers/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '1 hop' }, { timeout: 2000 })).toBeInTheDocument()
+    expect(screen.getByText('8.577 verbindingen doorzocht')).toBeInTheDocument()
+    expect(screen.queryByTestId('search-animation')).not.toBeInTheDocument()
   })
 })

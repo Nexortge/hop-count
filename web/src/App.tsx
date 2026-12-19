@@ -1,47 +1,85 @@
-import { useRef, useState } from 'react'
-import { httpApi, type Artist, type HopCountApi, type PathResponse } from './api'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { httpApi, type Artist, type HopCountApi, type LinkType, type PathResponse } from './api'
 import { NoPath } from './components/NoPath'
 import { HopTotal } from './components/HopTotal'
 import { PathChain } from './components/PathChain'
 import { PathSearch } from './components/PathSearch'
 import { RecordLogo } from './components/RecordLogo'
-import { pathAnnouncement } from './text'
+import { RelationKey } from './components/RelationKey'
+import { RESULT_GRID, RESULT_SIDE } from './components/layout'
+import { SearchAnimation, type SearchAnswer } from './components/SearchAnimation'
+import { reducedMotion } from './motion'
+import { NOT_FOUND, SERVER_ERROR, TWO_DIFFERENT, pathAnnouncement, whichText } from './text'
 
-/** One artist field: what was typed, the suggestions, and the chosen artist. */
-type Field = { text: string; options: Artist[]; artist: Artist | null }
+/**
+ * One artist field: what was typed, the suggestions, the text those
+ * suggestions answer (null while they are on their way), and the chosen artist.
+ */
+type Field = { text: string; options: Artist[]; answered: string | null; artist: Artist | null }
 
-const EMPTY: Field = { text: '', options: [], artist: null }
+const EMPTY: Field = { text: '', options: [], answered: null, artist: null }
 
 type Result = { from: Artist; to: Artist; response: PathResponse }
 
-export function App({ api = httpApi }: { api?: HopCountApi }) {
+/** A search on its way; `id` tells one search from the next, so each gets a fresh animation. */
+type Search = { id: number; from: Artist; to: Artist; answer?: SearchAnswer }
+
+/** How long the search animation lasts at least, in ms: the search itself takes a few. */
+const SEARCH_TIME = 600
+
+/** The order of the kinds of connection in the legend. */
+const LINK_TYPES: LinkType[] = ['feature', 'production', 'member']
+
+type AppProps = {
+  api?: HopCountApi
+  /** How long the search animation lasts at least, in ms; nothing moves with "reduce motion". */
+  searchTime?: number
+}
+
+export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_TIME }: AppProps) {
   const from = useArtistField(api)
   const to = useArtistField(api)
   const [result, setResult] = useState<Result | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [search, setSearch] = useState<Search | null>(null)
   const [error, setError] = useState<string | null>(null)
   /** The start screen lasts until the first search, and comes back through the heading. */
   const [start, setStart] = useState(true)
   const toInput = useRef<HTMLInputElement>(null)
   const searches = useRef(0)
+  const glide = useGlide()
 
+  const loading = search !== null
   const ready = !!(from.field.artist && to.field.artist && from.field.artist.id !== to.field.artist.id)
+  const same = !!(from.field.artist && from.field.artist.id === to.field.artist?.id)
   const empty = !from.field.text && !to.field.text
 
   async function findPath(a: Artist, b: Artist) {
     const mine = ++searches.current
+    const started = performance.now()
     setStart(false)
-    setLoading(true)
+    setSearch({ id: mine, from: a, to: b })
     setResult(null)
     setError(null)
+    let response: PathResponse
     try {
-      const response = await api.findPath(a.id, b.id)
-      if (mine === searches.current) setResult({ from: a, to: b, response })
+      response = await api.findPath(a.id, b.id)
     } catch {
-      if (mine === searches.current) setError('De server gaf geen antwoord. Probeer het opnieuw.')
-    } finally {
-      if (mine === searches.current) setLoading(false)
+      if (mine === searches.current) {
+        setSearch(null)
+        setError(SERVER_ERROR)
+      }
+      return
     }
+    if (mine !== searches.current) return
+    // The names the search passed go by after the answer, so they get some time even when it was slow.
+    const end = Math.max(started + searchTime, performance.now() + searchTime / 3)
+    setSearch({ id: mine, from: a, to: b, answer: { trace: response, end } })
+    const wait = end - performance.now()
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+    if (mine !== searches.current) return
+    glide.measure()
+    setSearch(null)
+    setResult({ from: a, to: b, response })
   }
 
   function home() {
@@ -50,7 +88,7 @@ export function App({ api = httpApi }: { api?: HopCountApi }) {
     from.reset()
     to.reset()
     setResult(null)
-    setLoading(false)
+    setSearch(null)
     setError(null)
   }
 
@@ -68,12 +106,21 @@ export function App({ api = httpApi }: { api?: HopCountApi }) {
     toInput.current?.focus()
   }
 
+  /** An artist in the path becomes the from-artist, and the search starts again from there. */
+  function pick(artist: Artist) {
+    from.choose(artist)
+    window.scrollTo?.(0, 0)
+    const target = to.field.artist
+    if (target && target.id !== artist.id) void findPath(artist, target)
+    else retry()
+  }
+
   return (
     <main className="mx-auto grid max-w-[1200px] gap-6 px-6 pt-5 pb-6 max-[860px]:gap-5 max-[860px]:p-4">
       <Header start={start} onHome={home} />
       <PathSearch
         from={from.props}
-        to={{ ...to.props, inputRef: toInput }}
+        to={{ ...to.props, note: to.props.note ?? (same ? TWO_DIFFERENT : undefined), inputRef: toInput }}
         disabled={!ready}
         loading={loading}
         onSubmit={() => from.field.artist && to.field.artist && findPath(from.field.artist, to.field.artist)}
@@ -87,7 +134,16 @@ export function App({ api = httpApi }: { api?: HopCountApi }) {
           {error}
         </p>
       )}
-      {result && <ResultView result={result} onRetry={retry} />}
+      {search && (
+        <div ref={glide.before}>
+          <SearchAnimation key={search.id} from={search.from} to={search.to} answer={search.answer} />
+        </div>
+      )}
+      {result && (
+        <div ref={glide.after}>
+          <ResultView result={result} onRetry={retry} onPick={pick} />
+        </div>
+      )}
       {!result && !loading && empty && <DataSource />}
     </main>
   )
@@ -101,12 +157,18 @@ function announcement(loading: boolean, result: Result | null) {
   return pathAnnouncement(response.links.length, from.name, to.name)
 }
 
-function ResultView({ result, onRetry }: { result: Result; onRetry: () => void }) {
+type ResultViewProps = {
+  result: Result
+  onRetry: () => void
+  onPick: (artist: Artist) => void
+}
+
+function ResultView({ result, onRetry, onPick }: ResultViewProps) {
   const { response } = result
   return (
     <section
       aria-label="Resultaat"
-      className="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-start gap-5 max-[860px]:grid-cols-1"
+      className={`pop ${RESULT_GRID}`}
     >
       {'noPath' in response ? (
         <NoPath from={result.from} to={result.to} onRetry={onRetry}>
@@ -114,11 +176,12 @@ function ResultView({ result, onRetry }: { result: Result; onRetry: () => void }
         </NoPath>
       ) : (
         <>
-          <div className="sticky top-5 grid gap-5 max-[860px]:static">
+          <div className={`result-side ${RESULT_SIDE}`}>
             <HopTotal hops={response.links.length} checked={response.checked} />
+            <RelationKey types={LINK_TYPES.filter((type) => response.links.some((link) => link.type === type))} />
             <DataSource />
           </div>
-          <PathChain artists={response.artists} links={response.links} animate />
+          <PathChain artists={response.artists} links={response.links} animate onPick={onPick} />
         </>
       )}
     </section>
@@ -165,7 +228,11 @@ function Header({ start, onHome }: { start: boolean; onHome: () => void }) {
   )
 }
 
-/** The state of one artist field, with suggestions from the server as you type. */
+/**
+ * The state of one artist field, with suggestions from the server as you type.
+ * When the typed name is the name of more than one artist, the list asks
+ * which one is meant; when the server knows no artist by it, the field says so.
+ */
 function useArtistField(api: HopCountApi) {
   const [field, setField] = useState<Field>(EMPTY)
   const latest = useRef(0)
@@ -173,11 +240,11 @@ function useArtistField(api: HopCountApi) {
   async function suggest(text: string) {
     const mine = ++latest.current
     // The old suggestions stay until the new ones are there, so the list doesn't flicker.
-    setField((now) => ({ text, options: text.trim() ? now.options : [], artist: null }))
+    setField((now) => ({ text, options: text.trim() ? now.options : [], answered: null, artist: null }))
     if (!text.trim()) return
     try {
       const options = await api.findArtists(text.trim())
-      if (mine === latest.current) setField((now) => ({ ...now, options }))
+      if (mine === latest.current) setField((now) => ({ ...now, options, answered: text }))
     } catch {
       // No suggestions this time; the next letter asks again.
     }
@@ -188,15 +255,79 @@ function useArtistField(api: HopCountApi) {
     setField(next)
   }
 
+  const choose = (artist: Artist) => set({ text: artist.name, options: [], answered: null, artist })
+  const namesakes = field.artist ? [] : field.options.filter((option) => sameName(option.name, field.text))
+  const choosing = namesakes.length > 1
+
   return {
     field,
     set,
+    choose,
     reset: () => set(EMPTY),
     props: {
       value: field.text,
-      options: field.artist ? [] : field.options,
+      options: field.artist ? [] : choosing ? namesakes : field.options,
+      keepOpen: choosing,
+      note: choosing ? whichText(namesakes[0].name) : notFound(field) ? NOT_FOUND : undefined,
       onChange: (text: string) => void suggest(text),
-      onSelect: (artist: Artist) => set({ text: artist.name, options: [], artist }),
+      onSelect: choose,
     },
   }
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+/**
+ * The server knows no artist by the typed name. Under three letters only an
+ * exact name is found, so an empty answer says nothing yet.
+ */
+function notFound(field: Field) {
+  return field.answered === field.text && field.text.trim().length >= 3 && field.options.length === 0
+}
+
+/**
+ * The from- and to-artist glide from their place in the search animation to
+ * their place in the result: measure the first before it goes, and the second
+ * plays when the result is there.
+ */
+function useGlide() {
+  const before = useRef<HTMLDivElement>(null)
+  const after = useRef<HTMLDivElement>(null)
+  const spots = useRef<DOMRect[] | null>(null)
+
+  useLayoutEffect(() => {
+    const from = spots.current
+    spots.current = null
+    if (!from || !after.current) return
+    ends(after).forEach((portrait, i) => {
+      const row = portrait.closest('.chain-artist')
+      const a = from[i]
+      const b = portrait.getBoundingClientRect()
+      if (!row || !a || typeof row.animate !== 'function' || !b.width) return
+      row.animate(
+        [
+          {
+            transformOrigin: '0 0',
+            transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`,
+          },
+          { transformOrigin: '0 0', transform: 'none' },
+        ],
+        { duration: 140, easing: 'cubic-bezier(.2,0,0,1)' },
+      )
+    })
+  })
+
+  return {
+    before,
+    after,
+    measure() {
+      spots.current = reducedMotion() ? null : ends(before).map((portrait) => portrait.getBoundingClientRect())
+    },
+  }
+}
+
+/** The portraits of the from- and to-artist on a path. */
+function ends(root: RefObject<HTMLElement | null>) {
+  const all = root.current ? [...root.current.querySelectorAll('.chain-artist .portrait')] : []
+  return all.length > 1 ? [all[0], all[all.length - 1]] : []
 }

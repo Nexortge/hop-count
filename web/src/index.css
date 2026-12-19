@@ -280,3 +280,78 @@
     transition: none !important;
   }
 }
+
+/* Lying down, as in the legend. */
+.relation-line-horizontal {
+  width: 56px;
+  height: var(--spacing-path-width);
+  min-height: 0;
+  background: linear-gradient(90deg, var(--from), var(--to));
+}
+.relation-line-horizontal.relation-line-production {
+  mask: repeating-linear-gradient(90deg, #000 0 10px, transparent 10px 16px);
+}
+.relation-line-horizontal.relation-line-member {
+  height: calc(var(--spacing-path-width) * 2);
+  mask: linear-gradient(#000 33.4%, transparent 33.4% 66.6%, #000 66.6%);
+}
+
+/*
+ * The legend. Closed, the rows lie close together: only the lines show, next
+ * to the word "legenda". Open, each row has room for its word.
+ */
+.relation-key-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--spacing-3);
+  align-items: center;
+  height: 14px;
+  transition: height 0.12s cubic-bezier(0.2, 0, 0, 1);
+}
+.relation-key-row .type-relation {
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.relation-key-name {
+  transition: opacity 0.08s;
+}
+.relation-key[aria-expanded="true"] .relation-key-row {
+  height: 40px;
+}
+.relation-key[aria-expanded="true"] .relation-key-row .type-relation {
+  opacity: 1;
+}
+.relation-key[aria-expanded="true"] .relation-key-name {
+  opacity: 0;
+}
+
+/*
+ * A path that comes out of the search animation: the from- and to-artist
+ * glide to their place, the rest appears at once.
+ */
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.pop .result-side,
+.pop .chain-artist {
+  animation: appear 0.12s ease-out backwards;
+}
+.pop li:first-child > .chain-artist,
+.pop li:last-child > .chain-artist,
+.pop .chain-artist:first-child,
+.pop .chain-artist:last-child {
+  animation: none;
+  position: relative;
+  z-index: 1;
+}
+.pop .path-animate .relation-line {
+  animation-duration: 0.12s;
+  animation-delay: 0s;
+}
+.pop .path-animate .hop-link {
+  animation-duration: 0.12s;
+  animation-delay: 0.04s;
+}
