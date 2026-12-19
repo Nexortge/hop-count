@@ -1,9 +1,19 @@
 # Hop Count
 
-Hop Count finds the shortest chain of real collaborations between two music
-artists (feature, production or band membership), with the track that proves
-each step. The data comes from the monthly
-[Discogs dumps](https://data.discogs.com/). Everything runs locally.
+Hop Count finds the shortest chain of collaborations between two artists. A
+collaboration is a feature, a production credit or membership of the same
+band. Each step shows one track the two made together.
+
+The data is a [Discogs data dump](https://data.discogs.com/): about 6.9
+million artists and 7 million collaborations, held in memory as one network.
+The search goes out from both artists at once, one step at a time, until the
+two sides meet; that mostly takes under a millisecond. Of equally short
+routes, the one with the most shared tracks is shown. Discogs is edited by its
+users, so credits can be missing or wrong. Session musicians, writers, mixing
+and samples do not count. Everything runs locally.
+
+Built with Rust, Axum, SQLite, React, TypeScript, Tailwind CSS, Vite and
+WebGL. Built by Nexortge.
 
 ## What you need
 
