@@ -21,6 +21,11 @@
 #   feature      a guest artist: connected to the main artists of the track
 #   production   a producer: connected to the main artists of the track
 #   member       a member of the group that is the main artist: connected to it
+#   performing   playing, singing or conducting: no connection, but it keeps
+#                a composer connected on a classical release (a composer who
+#                is a main artist there and only composed, like Mozart next
+#                to an orchestra, gets no connections on that release; a
+#                feature role keeps them connected too)
 #   discard      no connection
 #
 # A name can be
@@ -124,107 +129,246 @@ discard     compiled by
 discard     supervised by
 discard     recording supervisor
 
-# --- discard: session musicians, singers and conductors
-discard     vocals
-discard     backing vocals
-discard     lead vocals
-discard     harmony vocals
-discard     soprano vocals
-discard     alto vocals
-discard     tenor vocals
-discard     baritone vocals
-discard     bass vocals
-discard     mezzo-soprano vocals
-discard     contralto vocals
-discard     solo vocal
-discard     voice
-discard     chorus
-discard     choir
-discard     rap
-discard     scratches
-discard     performer
-discard     musician
-discard     instruments
-discard     soloist
-discard     conductor
-discard     chorus master
-discard     concertmaster
-discard     leader
-discard     orchestra
-discard     ensemble
-discard     band
-discard     backing band
-discard     accompanied by
-discard     strings
-discard     horns
-discard     brass
-discard     guitar
-discard     acoustic guitar
-discard     electric guitar
-discard     lead guitar
-discard     rhythm guitar
-discard     bass guitar
-discard     slide guitar
-discard     classical guitar
-discard     twelve-string guitar
-discard     steel guitar
-discard     pedal steel guitar
-discard     lap steel guitar
-discard     bass
-discard     electric bass
-discard     acoustic bass
-discard     double bass
-discard     contrabass
-discard     drums
-discard     drum
-discard     percussion
-discard     piano
-discard     grand piano
-discard     electric piano
-discard     keyboards
-discard     synthesizer
-discard     synth
-discard     organ
-discard     electric organ
-discard     sampler
-discard     electronics
-discard     effects
-discard     violin
-discard     viola
-discard     cello
-discard     violoncello
-discard     trumpet
-discard     trombone
-discard     saxophone
-discard     tenor saxophone
-discard     alto saxophone
-discard     baritone saxophone
-discard     soprano saxophone
-discard     flute
-discard     clarinet
-discard     bass clarinet
-discard     oboe
-discard     bassoon
-discard     french horn
-discard     horn
-discard     tuba
-discard     flugelhorn
-discard     cornet
-discard     harmonica
-discard     accordion
-discard     mandolin
-discard     banjo
-discard     fiddle
-discard     harp
-discard     harpsichord
-discard     vibraphone
-discard     marimba
-discard     congas
-discard     bongos
-discard     tambourine
-discard     handclaps
-discard     mellotron
-discard     clavinet
+# --- performing: session musicians, singers and conductors
+performing  vocals
+performing  backing vocals
+performing  lead vocals
+performing  harmony vocals
+performing  soprano vocals
+performing  alto vocals
+performing  tenor vocals
+performing  baritone vocals
+performing  bass vocals
+performing  mezzo-soprano vocals
+performing  contralto vocals
+performing  solo vocal
+performing  voice
+performing  chorus
+performing  choir
+performing  rap
+performing  scratches
+performing  performer
+performing  musician
+performing  instruments
+performing  soloist
+performing  conductor
+performing  chorus master
+performing  concertmaster
+performing  leader
+performing  orchestra
+performing  ensemble
+performing  band
+performing  backing band
+performing  accompanied by
+performing  strings
+performing  horns
+performing  brass
+performing  guitar
+performing  acoustic guitar
+performing  electric guitar
+performing  lead guitar
+performing  rhythm guitar
+performing  bass guitar
+performing  slide guitar
+performing  classical guitar
+performing  twelve-string guitar
+performing  steel guitar
+performing  pedal steel guitar
+performing  lap steel guitar
+performing  bass
+performing  electric bass
+performing  acoustic bass
+performing  double bass
+performing  contrabass
+performing  drums
+performing  drum
+performing  percussion
+performing  piano
+performing  grand piano
+performing  electric piano
+performing  keyboards
+performing  synthesizer
+performing  synth
+performing  organ
+performing  electric organ
+performing  sampler
+performing  electronics
+performing  effects
+performing  violin
+performing  viola
+performing  cello
+performing  violoncello
+performing  trumpet
+performing  trombone
+performing  saxophone
+performing  tenor saxophone
+performing  alto saxophone
+performing  baritone saxophone
+performing  soprano saxophone
+performing  flute
+performing  clarinet
+performing  bass clarinet
+performing  oboe
+performing  bassoon
+performing  french horn
+performing  horn
+performing  tuba
+performing  flugelhorn
+performing  cornet
+performing  harmonica
+performing  accordion
+performing  mandolin
+performing  banjo
+performing  fiddle
+performing  harp
+performing  harpsichord
+performing  vibraphone
+performing  marimba
+performing  congas
+performing  bongos
+performing  tambourine
+performing  handclaps
+performing  mellotron
+performing  clavinet
+
+# --- performing: more instruments and voices. These make no connection
+# either way; they matter only for the classical composer rule.
+performing  recorder
+performing  alto recorder
+performing  soprano recorder
+performing  tenor recorder
+performing  bass recorder
+performing  sopranino recorder
+performing  timpani
+performing  lute
+performing  archlute
+performing  theorbo
+performing  chitarrone
+performing  celesta
+performing  viola da gamba
+performing  viol
+performing  bass viol
+performing  tenor viol
+performing  treble viol
+performing  alto viol
+performing  violone
+performing  viola d'amore
+performing  baryton
+performing  lirone
+performing  violino piccolo
+performing  bass violin
+performing  electric violin
+performing  electric cello
+performing  fortepiano
+performing  clavichord
+performing  spinet
+performing  virginal
+performing  regal
+performing  positive organ
+performing  pipe organ
+performing  pump organ
+performing  upright piano
+performing  concert grand piano
+performing  toy piano
+performing  basso continuo
+performing  countertenor vocals
+performing  treble vocals
+performing  bass-baritone vocals
+performing  cornett
+performing  sackbut
+performing  shawm
+performing  crumhorn
+performing  dulcian
+performing  serpent
+performing  chalumeau
+performing  flageolet
+performing  musette
+performing  traverso
+performing  oboe d'amore
+performing  oboe da caccia
+performing  english horn
+performing  cor anglais
+performing  basset horn
+performing  contrabassoon
+performing  alto clarinet
+performing  contrabass clarinet
+performing  piccolo flute
+performing  alto flute
+performing  bass flute
+performing  piccolo trumpet
+performing  bass trombone
+performing  alto trombone
+performing  tenor trombone
+performing  valve trombone
+performing  euphonium
+performing  baritone horn
+performing  sousaphone
+performing  sopranino saxophone
+performing  glockenspiel
+performing  xylophone
+performing  tubular bells
+performing  chimes
+performing  bells
+performing  carillon
+performing  crotales
+performing  tam-tam
+performing  gong
+performing  triangle
+performing  cymbal
+performing  snare
+performing  bass drum
+performing  glass harmonica
+performing  ondes martenot
+performing  cimbalom
+performing  hammered dulcimer
+performing  dulcimer
+performing  psaltery
+performing  zither
+performing  cittern
+performing  vielle
+performing  rebec
+performing  baroque guitar
+performing  mandola
+performing  mandocello
+performing  harmonium
+performing  concertina
+performing  bandoneon
+performing  melodica
+performing  theremin
+performing  concertmistress
+performing  dobro
+performing  bouzouki
+performing  sitar
+performing  tabla
+performing  oud
+performing  koto
+performing  shakuhachi
+performing  balalaika
+performing  lyre
+performing  ukulele
+performing  bagpipes
+performing  uilleann pipes
+performing  tin whistle
+performing  autoharp
+performing  timbales
+performing  djembe
+performing  maracas
+performing  cowbell
+performing  claves
+performing  guiro
+performing  shaker
+performing  bodhrán
+performing  steel drums
+performing  kalimba
+performing  12-string acoustic guitar
+performing  flamenco guitar
+performing  baritone guitar
+performing  resonator guitar
+performing  fretless bass
+performing  electronic drums
+performing  whistling
+performing  woodwind
+performing  reeds
 
 # --- discard: no music
 discard     design

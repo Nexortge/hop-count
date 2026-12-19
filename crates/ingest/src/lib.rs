@@ -7,6 +7,7 @@
 
 mod artists;
 mod dumps;
+mod filters;
 mod phase_a;
 mod phase_b;
 mod progress;

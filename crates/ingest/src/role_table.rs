@@ -45,6 +45,11 @@ pub enum RoleKind {
     Production,
     /// A member of the main artist, a group.
     Member,
+    /// Playing, singing or conducting on the record. No connection, but on
+    /// a classical release it keeps a composer who is a main artist
+    /// connected, as [`RoleKind::Feature`] does (see
+    /// [`crate::filters::composers_left_out`]).
+    Performing,
     /// No connection.
     Discard,
 }
@@ -132,10 +137,11 @@ impl RoleTable {
                         "feature" => RoleKind::Feature,
                         "production" => RoleKind::Production,
                         "member" => RoleKind::Member,
+                        "performing" => RoleKind::Performing,
                         "discard" => RoleKind::Discard,
                         _ => bail!(
                             "line {line_no}: unknown kind \"{kind}\" for a role; \
-                             use feature, production, member or discard"
+                             use feature, production, member, performing or discard"
                         ),
                     };
                     table.add_role(

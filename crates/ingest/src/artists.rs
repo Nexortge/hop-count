@@ -11,9 +11,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use graph::{ArtistNames, CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder};
+use graph::{ArtistNames, CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, TrackId};
 
 use crate::raw::{RawArtist, RawRelease, read_raw_artists};
+
+/// What a member from the artists dump counts as for the weight: being in
+/// the group counts as one track made together.
+const MEMBER_TRACK: TrackId = 0;
 
 /// Which artists are merged with their aliases.
 pub struct AliasClusters {
@@ -279,6 +283,7 @@ impl<'a> ArtistsDump<'a> {
                 (member_key, ""),
                 Kind::Member,
                 evidence,
+                MEMBER_TRACK,
             );
         }
     }

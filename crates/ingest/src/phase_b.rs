@@ -14,11 +14,13 @@
 //! their group.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
-use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder};
+use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, TrackId};
 
 use crate::artists::{AliasClusters, ArtistsDump, display_name};
+use crate::filters;
 use crate::raw::{RawCredit, RawRecord, RawRelease, RawTrack, read_raw};
 use crate::role_table::{JoinKind, RoleKind, RoleTable, normalize_join};
 use crate::roles::{Tally, base_role, split_roles};
@@ -47,6 +49,12 @@ pub struct BuildSummary {
     pub alias_clusters: usize,
     /// Number of aliases in the largest such cluster.
     pub largest_alias_cluster: usize,
+    /// Releases that make no connections: Various Artists compilations and
+    /// unofficial releases.
+    pub releases_left_out: usize,
+    /// Composers left out of a classical release they only composed,
+    /// counted once per release.
+    pub composers_left_out: usize,
 }
 
 /// Builds the network from the intermediate file in `build_dir` with the
@@ -61,6 +69,7 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
     // Phase A writes the artists first; members are connected once they
     // are all in.
     let mut members_connected = false;
+    let mut releases_left_out = 0;
     read_raw(&raw_path, |record| {
         if let RawRecord::Artist(artist) = record {
             artists.add(&mut builder, artist);
@@ -71,8 +80,12 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
             members_connected = true;
         }
         if let RawRecord::Release(release) = record {
-            artists.count_release(&release);
-            rules.connect(&mut builder, &release);
+            if filters::makes_connections(&release) {
+                artists.count_release(&release);
+                rules.connect(&mut builder, &release);
+            } else {
+                releases_left_out += 1;
+            }
         }
         Ok(())
     })?;
@@ -97,6 +110,8 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
         unclassified_joins: rules.unclassified_joins.len(),
         alias_clusters: clusters.count,
         largest_alias_cluster: clusters.largest,
+        releases_left_out,
+        composers_left_out: rules.composers_left_out,
     })
 }
 
@@ -143,6 +158,8 @@ struct Rules<'a> {
     unclassified_roles: Tally,
     /// Normalized joins not in the table, counted per artist after the join.
     unclassified_joins: Tally,
+    /// See [`BuildSummary::composers_left_out`].
+    composers_left_out: usize,
 }
 
 impl<'a> Rules<'a> {
@@ -152,13 +169,14 @@ impl<'a> Rules<'a> {
             clusters,
             unclassified_roles: Tally::default(),
             unclassified_joins: Tally::default(),
+            composers_left_out: 0,
         }
     }
 
     /// Connects the artists of one release: first per track, then at
     /// release level for the credits that are not for particular tracks.
     fn connect(&mut self, builder: &mut NetworkBuilder, release: &RawRelease) {
-        let release_cast = self.main_artists(&release.artists);
+        let mut release_cast = self.main_artists(&release.artists);
         let mut track_casts = Vec::with_capacity(release.tracks.len());
         for track in &release.tracks {
             let mut cast = if track.artists.is_empty() {
@@ -191,10 +209,25 @@ impl<'a> Rules<'a> {
             }
         }
 
+        // A composer who only composed a classical release has no part in it.
+        let left_out: HashSet<DiscogsId> = filters::composers_left_out(release, self.table)
+            .into_iter()
+            .map(|artist| self.clusters.key(artist))
+            .collect();
+        self.composers_left_out += left_out.len();
+        if !left_out.is_empty() {
+            let casts = [&mut release_cast, &mut release_extras];
+            for cast in casts.into_iter().chain(&mut track_casts) {
+                cast.retain(|artist| !left_out.contains(&artist.id));
+            }
+        }
+
         // Track credits go first: a pair already connected on a track of
         // this release is not connected again at release level.
+        let work = Work::of(release);
         let mut on_tracks = HashSet::new();
         for (track, cast) in release.tracks.iter().zip(&track_casts) {
+            let track_id = work.track(&track.title);
             let evidence = Evidence {
                 title: track.title.clone(),
                 credit: String::new(),
@@ -206,7 +239,7 @@ impl<'a> Rules<'a> {
                 if pair.used {
                     on_tracks.insert(pair.key());
                 }
-                pair.add_to(builder, &evidence);
+                pair.add_to(builder, &evidence, track_id);
             }
         }
         let mut cast = release_cast;
@@ -218,9 +251,10 @@ impl<'a> Rules<'a> {
             year: release.year,
             credited_as: Vec::new(),
         };
+        let whole = work.whole();
         for pair in pairs(&cast, Level::Release) {
             if !on_tracks.contains(&pair.key()) {
-                pair.add_to(builder, &evidence);
+                pair.add_to(builder, &evidence, whole);
             }
         }
     }
@@ -262,7 +296,7 @@ impl<'a> Rules<'a> {
                 Some(RoleKind::Feature) => Part::Guest,
                 Some(RoleKind::Production) => Part::Producer,
                 Some(RoleKind::Member) => Part::Member,
-                Some(RoleKind::Discard) => continue,
+                Some(RoleKind::Performing | RoleKind::Discard) => continue,
                 None => {
                     self.unclassified_roles.add(&base_role(role));
                     continue;
@@ -274,8 +308,46 @@ impl<'a> Rules<'a> {
     }
 }
 
+/// The work a release is a version of: its master, or the release itself if
+/// it has no master. Versions of the same track share it.
+#[derive(Hash, Clone, Copy)]
+enum Work {
+    Master(u32),
+    Release(u32),
+}
+
+impl Work {
+    fn of(release: &RawRelease) -> Self {
+        release
+            .master
+            .map_or(Work::Release(release.id), Work::Master)
+    }
+
+    /// The track of this work with this title, compared without case and
+    /// extra spaces.
+    fn track(self, title: &str) -> TrackId {
+        let mut hasher = self.hasher(Level::Track);
+        for word in title.split_whitespace() {
+            word.to_lowercase().hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// The work as a whole, for credits on the release rather than on a
+    /// track: an album producer counts as one track made together.
+    fn whole(self) -> TrackId {
+        self.hasher(Level::Release).finish()
+    }
+
+    fn hasher(self, level: Level) -> DefaultHasher {
+        let mut hasher = DefaultHasher::new();
+        (self, level).hash(&mut hasher);
+        hasher
+    }
+}
+
 /// Where a cast of artists is credited.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Level {
     Track,
     /// The release as a whole: main artists are not connected among each
@@ -301,7 +373,7 @@ impl Pair<'_> {
         (self.a.0.min(self.b.0), self.a.0.max(self.b.0))
     }
 
-    fn add_to(&self, builder: &mut NetworkBuilder, evidence: &Evidence) {
+    fn add_to(&self, builder: &mut NetworkBuilder, evidence: &Evidence, track: TrackId) {
         let evidence = Evidence {
             credit: self.credit.to_owned(),
             credited_as: self
@@ -316,9 +388,9 @@ impl Pair<'_> {
             ..evidence.clone()
         };
         if self.used {
-            builder.connect(self.a, self.b, self.kind, evidence);
+            builder.connect(self.a, self.b, self.kind, evidence, track);
         } else {
-            builder.connect_on_large_track(self.a, self.b, self.kind, evidence);
+            builder.connect_on_large_track(self.a, self.b, self.kind, evidence, track);
         }
     }
 }

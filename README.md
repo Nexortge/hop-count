@@ -41,6 +41,11 @@ This runs both phases and writes the result to `data/build/`:
   Viktor Vaughn) become one artist. Aliases are merged only when both have
   the same real name in Discogs, or when one is named after the other's real
   name, and never with a group that has a member list.
+  Left out: compilations of Various Artists, unofficial releases (bootlegs,
+  leaks), and on a classical release a composer who is a main artist there
+  but only composed it (Mozart next to the orchestra). The weight of a
+  connection is the number of different tracks the two made together;
+  versions of one track (same master and track title) count once.
 
 Pick other folders with `--dumps` and `--build`, and another role table with
 `--roles`.
@@ -56,6 +61,7 @@ feature     featuring          # a guest artist on the track
 feature     [featuring]        # any role with this addition, such as "Vocals [Featuring]"
 production  producer
 discard     producer [executive]
+performing  violin             # no connection, but keeps a composer who plays connected
 
 [joins]
 guest       feat               # "Shazz Feat. Derek Bays": Derek Bays is a guest

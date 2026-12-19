@@ -8,7 +8,7 @@
 //! network is a CSR adjacency: flat arrays with, per artist, an offset into
 //! the list of neighbors.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path as FsPath;
@@ -27,6 +27,11 @@ pub type DiscogsId = u32;
 
 /// Index of an artist within the network.
 type ArtistIndex = u32;
+
+/// Identifies one track made together, across all its versions, for
+/// [`NetworkBuilder::connect`]: the same two artists connected again on
+/// the same track don't make the connection heavier.
+pub type TrackId = u64;
 
 /// The kind of connection between two artists.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,7 +97,7 @@ pub struct Artist<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct Hop<'a> {
     pub kind: Kind,
-    /// Number of times the two artists were credited together.
+    /// Number of different tracks the two artists made together.
     pub weight: u32,
     pub evidence: &'a Evidence,
     /// The two only share tracks with more than three artists (a posse
@@ -373,6 +378,10 @@ pub struct NetworkBuilder {
     alias_ids: Vec<(DiscogsId, ArtistIndex)>,
     by_id: HashMap<DiscogsId, ArtistIndex>,
     connections: HashMap<(ArtistIndex, ArtistIndex), Connection>,
+    /// Per connection, the tracks it was made on so far. Kept apart from
+    /// `connections`, so that a connection on one track (most of them)
+    /// takes no room for a list.
+    tracks: HashSet<(ArtistIndex, ArtistIndex, TrackId)>,
 }
 
 struct Connection {
@@ -420,17 +429,18 @@ impl NetworkBuilder {
             .extend(names.variations.into_iter().map(|name| (artist, name)));
     }
 
-    /// Connects two artists. Each time the same two are connected again, the
-    /// connection's weight goes up by one; the first kind and evidence are
-    /// kept. Unknown artists are added with `name`.
+    /// Connects two artists on `track`. Each time the same two are connected
+    /// on another track, the connection's weight goes up by one; the first
+    /// kind and evidence are kept. Unknown artists are added with `name`.
     pub fn connect(
         &mut self,
         a: (DiscogsId, &str),
         b: (DiscogsId, &str),
         kind: Kind,
         evidence: Evidence,
+        track: TrackId,
     ) {
-        self.add_connection(a, b, kind, evidence, false);
+        self.add_connection(a, b, kind, evidence, track, false);
     }
 
     /// Like [`NetworkBuilder::connect`], for two artists on a track with
@@ -443,8 +453,9 @@ impl NetworkBuilder {
         b: (DiscogsId, &str),
         kind: Kind,
         evidence: Evidence,
+        track: TrackId,
     ) {
-        self.add_connection(a, b, kind, evidence, true);
+        self.add_connection(a, b, kind, evidence, track, true);
     }
 
     fn add_connection(
@@ -453,6 +464,7 @@ impl NetworkBuilder {
         (b, b_name): (DiscogsId, &str),
         kind: Kind,
         evidence: Evidence,
+        track: TrackId,
         large_tracks_only: bool,
     ) {
         let a = self.index_of(a, a_name);
@@ -461,9 +473,12 @@ impl NetworkBuilder {
             return;
         }
         let key = (a.min(b), a.max(b));
+        let new_track = self.tracks.insert((key.0, key.1, track));
         match self.connections.get_mut(&key) {
             Some(connection) => {
-                connection.weight += 1;
+                if new_track {
+                    connection.weight += 1;
+                }
                 if connection.large_tracks_only && !large_tracks_only {
                     connection.large_tracks_only = false;
                     connection.kind = kind;

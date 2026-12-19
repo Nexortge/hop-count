@@ -92,6 +92,11 @@ fn main() -> anyhow::Result<()> {
             "Aliases: {} clusters merged into one artist each, the largest with {} aliases",
             built.alias_clusters, built.largest_alias_cluster,
         );
+        println!(
+            "Left out: {} releases (Various Artists compilations, unofficial releases), \
+             {} composers on classical releases they only composed",
+            built.releases_left_out, built.composers_left_out,
+        );
     }
     Ok(())
 }

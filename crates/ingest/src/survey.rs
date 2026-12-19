@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 
+use crate::filters::{COMPOSED_BY, UNOFFICIAL, VARIOUS, extra_artists, main_artists};
 use crate::raw::{RAW_FILE, RawArtist, RawCredit, RawRecord, RawRelease, read_raw};
 use crate::roles::{
     RELEASE_BASE_ROLES_FILE, TRACK_BASE_ROLES_FILE, Tally, base_role, qualifiers, split_roles,
@@ -19,9 +20,6 @@ use crate::roles::{
 
 /// File name of the survey in the build directory.
 pub const SURVEY_FILE: &str = "survey.md";
-
-/// Discogs' artist "Various" (Various Artists compilations).
-const VARIOUS: u32 = 194;
 
 /// How many examples each question gets.
 const EXAMPLES: usize = 8;
@@ -93,7 +91,7 @@ impl Survey {
         self.unofficial.add(release);
 
         let composers = composers(release);
-        let main_artists = main_artists(release);
+        let main_artists = main_artist_ids(release);
         let composer_is_main = main_artists.iter().any(|id| composers.contains(id));
         if composer_is_main {
             for genre in &release.genres {
@@ -102,7 +100,7 @@ impl Survey {
         }
         if release.genres.iter().any(|genre| genre == "Classical") {
             let place = if composer_is_main {
-                let performs = all_extra_artists(release)
+                let performs = extra_artists(release)
                     .filter(|credit| {
                         composers.contains(&credit.artist) && main_artists.contains(&credit.artist)
                     })
@@ -452,16 +450,8 @@ impl Classical {
 }
 
 fn composer_credits(release: &RawRelease) -> impl Iterator<Item = &RawCredit> {
-    all_extra_artists(release)
-        .filter(|credit| split_roles(&credit.role).any(|role| base_role(role) == "composed by"))
-}
-
-/// Extra artists at release and track level.
-fn all_extra_artists(release: &RawRelease) -> impl Iterator<Item = &RawCredit> {
-    release
-        .extra_artists
-        .iter()
-        .chain(release.tracks.iter().flat_map(|track| &track.extra_artists))
+    extra_artists(release)
+        .filter(|credit| split_roles(&credit.role).any(|role| base_role(role) == COMPOSED_BY))
 }
 
 /// Whether a single role is performing on the record (an instrument, vocals,
@@ -494,14 +484,9 @@ fn composers(release: &RawRelease) -> HashSet<u32> {
         .collect()
 }
 
-/// Release and track main artists.
-fn main_artists(release: &RawRelease) -> HashSet<u32> {
-    release
-        .artists
-        .iter()
-        .chain(release.tracks.iter().flat_map(|track| &track.artists))
-        .map(|credit| credit.artist)
-        .collect()
+/// The ids of the release and track main artists.
+fn main_artist_ids(release: &RawRelease) -> HashSet<u32> {
+    main_artists(release).map(|credit| credit.artist).collect()
 }
 
 // -------------------------------------------------------------- unofficial
@@ -522,7 +507,7 @@ impl Unofficial {
         let unofficial = release
             .format_descriptions
             .iter()
-            .any(|description| description.eq_ignore_ascii_case("Unofficial Release"));
+            .any(|description| description.eq_ignore_ascii_case(UNOFFICIAL));
         for description in &release.format_descriptions {
             self.descriptions.add(description);
         }
