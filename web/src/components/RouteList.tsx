@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { Fragment, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import type { Artist, Route } from '../api'
 import { useWords } from '../language'
 import { Portrait } from './Portrait'
@@ -26,14 +26,15 @@ export function RouteList({ routes, total, from, to }: RouteListProps) {
   const scroller = useScrollEdges()
   const shown = routes[0]
   const hops = shown.types.length
-  const style = { '--name-width': hops > 4 ? '126px' : '240px' } as CSSProperties
+  // The lines of the hops share the room left by the artists equally.
+  const style = { '--name-width': hops > 4 ? '126px' : '240px', '--line-width': `${100 / hops}%` } as CSSProperties
   return (
     <div className="route-list">
       <div ref={scroller} className="route-scroll">
         <table aria-label={words.otherRoutesList} className="route-table" style={style}>
           <thead className="type-meta text-ink-muted">
             <tr>
-              <td colSpan={hops + 1}>
+              <td colSpan={2 * hops + 1}>
                 <span className="route-heading">{words.routesHeading(total)}</span>
               </td>
               <th scope="col" className="route-hops">
@@ -47,8 +48,13 @@ export function RouteList({ routes, total, from, to }: RouteListProps) {
           <tbody>
             {routes.map((route, i) => {
               const last = route.artists.length - 1
+              // A column of its own, so the lines of all routes start and end in the same place.
               const line = (k: number) => (
-                <RelationLine type={route.types[k]} horizontal from={k / hops} to={(k + 1) / hops} />
+                <td aria-hidden className="route-line">
+                  <span className="route-line-fade">
+                    <RelationLine type={route.types[k]} horizontal from={k / hops} to={(k + 1) / hops} />
+                  </span>
+                </td>
               )
               return (
                 <tr
@@ -59,29 +65,25 @@ export function RouteList({ routes, total, from, to }: RouteListProps) {
                     route.strength,
                   )}
                 >
-                  <td>
-                    <span className="route-step">
-                      <Portrait name={from.name} src={from.image} size="sm" tone={0} />
-                      {line(0)}
-                    </span>
+                  <td className="route-artist">
+                    <Portrait name={from.name} src={from.image} size="sm" tone={0} />
                   </td>
+                  {line(0)}
                   {route.artists.slice(1, last).map((artist, k) => {
                     const same = i > 0 && shown.artists[k + 1]?.id === artist.id
-                    return (
-                      <td key={k}>
-                        <span className="route-step">
-                          <span
-                            title={artist.name}
-                            className={`route-name type-label${same ? ' text-ink-muted' : ''}`}
-                          >
-                            {artist.name}
-                          </span>
-                          {line(k + 1)}
+                    return [
+                      <td key={`artist-${k}`} className="route-artist">
+                        <span
+                          title={artist.name}
+                          className={`route-name type-label${same ? ' text-ink-muted' : ''}`}
+                        >
+                          {artist.name}
                         </span>
-                      </td>
-                    )
+                      </td>,
+                      <Fragment key={`line-${k}`}>{line(k + 1)}</Fragment>,
+                    ]
                   })}
-                  <td>
+                  <td className="route-artist">
                     <Portrait name={to.name} src={to.image} size="sm" tone={1} />
                   </td>
                   <td className="route-hops type-meta text-ink-muted">{hops}</td>

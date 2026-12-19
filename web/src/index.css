@@ -579,7 +579,6 @@
   font-weight: inherit;
 }
 .route-table :is(td, th):first-child {
-  width: 1%;
   padding-left: var(--spacing-3);
   border-radius: var(--radius-panel) 0 0 var(--radius-panel);
 }
@@ -602,20 +601,32 @@
   height: 28px;
   font-size: 11px;
 }
-.route-step {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+/*
+ * The artists take the room they need, the same in every row; the lines of
+ * the hops share the rest equally, so the chain fills the row and the lines
+ * of all routes line up. Each line fades in and out over a few pixels.
+ */
+.route-table .route-artist {
+  width: 1%;
 }
-.route-step > .relation-line {
-  flex: none;
-  width: 20px;
+.route-table .route-line {
+  width: var(--line-width);
+  min-width: 30px;
 }
-.route-step > .relation-line-production {
+.route-line > span {
+  display: block;
+}
+.route-line-fade {
+  mask: linear-gradient(90deg, transparent, #000 6px, #000 calc(100% - 6px), transparent);
+}
+.route-line .relation-line {
+  width: 100%;
+}
+.route-line .relation-line-production {
   mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 8px);
 }
 .route-name {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: var(--name-width);
