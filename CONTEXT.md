@@ -37,7 +37,7 @@ De kortste keten van verbindingen tussen een van-artiest en een naar-artiest. Zi
 _Vermijd_: route, chain, keten
 
 **Hop**:
-Eén stap in een pad: precies één verbinding.
+Eén stap in een pad: precies één verbinding. In de code en de API heet een hop samen met zijn bewijsnummer een `Link` (`links[i]` ligt tussen `artists[i]` en `artists[i+1]`), naar het ontwerp-onderdeel HopLink. Dat is alleen een naam in de code; in tekst blijft het "hop" of "verbinding".
 _Vermijd_: sprong, stap, graad
 
 **Bewijsnummer**:
