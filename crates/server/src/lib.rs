@@ -14,6 +14,9 @@
 //!   strength }] }`: the strongest equally short routes, the path first,
 //!   with no proof tracks; `artists` are `{ id, name }`, `types` the kind of
 //!   each hop. No routes if there is no path
+//! - `GET /api/route?artists=<id>,<id>,...` → `{ artists, links }`: a route
+//!   of that list, by its artists, with the proof track of each hop, in the
+//!   shape of a path. 422 if two artists next to each other are not connected
 //! - `GET /api/artists/<id>/photo`, `GET /api/covers/masters/<id>` and
 //!   `GET /api/covers/releases/<id>` → the picture, or 404 if there is none
 //!   (503 if Discogs can't be asked right now); see [`images`]
@@ -56,6 +59,7 @@ pub fn router(network: Network, proofs: Proofs, images: Images, web_dist: Option
         .route("/api/artists", get(find_artists))
         .route("/api/path", get(find_path))
         .route("/api/routes", get(strongest_routes))
+        .route("/api/route", get(open_route))
         .route("/api/artists/{id}/photo", get(artist_photo))
         .route("/api/covers/masters/{id}", get(master_cover))
         .route("/api/covers/releases/{id}", get(release_cover))
@@ -239,7 +243,11 @@ fn unknown_artist(network: &Network, query: &PathQuery) -> Option<Response> {
     [query.from, query.to]
         .into_iter()
         .find(|&id| network.artist(id).is_none())
-        .map(|id| error(StatusCode::NOT_FOUND, format!("artist {id} does not exist")))
+        .map(no_such_artist)
+}
+
+fn no_such_artist(id: DiscogsId) -> Response {
+    error(StatusCode::NOT_FOUND, format!("artist {id} does not exist"))
 }
 
 async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Response {
@@ -252,13 +260,9 @@ async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Res
         .expect("both artists exist");
     let outcome = match search.path {
         None => PathOutcome::NoPath { no_path: true },
-        Some(path) => match links(&loaded, &path) {
+        Some(path) => match links(&loaded, &path.artists) {
             Ok(links) => PathOutcome::Found {
-                artists: path
-                    .artists
-                    .into_iter()
-                    .map(|artist| ArtistJson::new(network, artist).with_photo())
-                    .collect(),
+                artists: with_photos(network, &path.artists),
                 links,
                 other_routes: search.other_routes,
             },
@@ -326,12 +330,71 @@ async fn strongest_routes(State(loaded): Shared, Query(query): Query<PathQuery>)
     Json(RoutesJson { routes }).into_response()
 }
 
-/// The proof track of every hop of `path`.
-fn links(loaded: &Loaded, path: &graph::Path<'_>) -> anyhow::Result<Vec<LinkJson>> {
+#[derive(Deserialize)]
+struct RouteQuery {
+    #[serde(default)]
+    artists: String,
+}
+
+/// A route with the proof track of each hop: the `artists` and `links` of a
+/// path.
+#[derive(Serialize)]
+struct ProvenRouteJson {
+    artists: Vec<ArtistJson>,
+    links: Vec<LinkJson>,
+}
+
+async fn open_route(State(loaded): Shared, Query(query): Query<RouteQuery>) -> Response {
+    let network = &loaded.network;
+    let ids: Result<Vec<DiscogsId>, _> = query.artists.split(',').map(str::parse).collect();
+    let Some(ids) = ids.ok().filter(|ids| ids.len() >= 2) else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "artists must be two or more artist ids separated by commas, such as 1,2,3".into(),
+        );
+    };
+    let mut artists = Vec::with_capacity(ids.len());
+    for id in ids {
+        match network.artist(id) {
+            Some(artist) => artists.push(artist),
+            None => return no_such_artist(id),
+        }
+    }
+    if let Some(pair) = artists
+        .windows(2)
+        .find(|pair| network.connection(pair[0].id, pair[1].id).is_none())
+    {
+        let (a, b) = (pair[0].name, pair[1].name);
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!("{a} and {b} are not connected"),
+        );
+    }
+    match links(&loaded, &artists) {
+        Ok(links) => Json(ProvenRouteJson {
+            artists: with_photos(network, &artists),
+            links,
+        })
+        .into_response(),
+        Err(err) => error(StatusCode::INTERNAL_SERVER_ERROR, format!("{err:#}")),
+    }
+}
+
+/// The artists of a path or route, with their detail and photo.
+fn with_photos(network: &Network, artists: &[graph::Artist<'_>]) -> Vec<ArtistJson> {
+    artists
+        .iter()
+        .map(|&artist| ArtistJson::new(network, artist).with_photo())
+        .collect()
+}
+
+/// The proof track of every hop of a path or route: artists that are
+/// connected one to the next.
+fn links(loaded: &Loaded, artists: &[graph::Artist<'_>]) -> anyhow::Result<Vec<LinkJson>> {
     // A request that panicked can't have left a read-only connection in a
     // bad state.
     let proofs = loaded.proofs.lock().unwrap_or_else(PoisonError::into_inner);
-    path.artists
+    artists
         .windows(2)
         .map(|pair| {
             let (from, to) = (pair[0].id, pair[1].id);

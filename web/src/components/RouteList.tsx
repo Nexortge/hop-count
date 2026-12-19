@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { Fragment, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import type { Artist, Route } from '../api'
 import { useWords } from '../language'
 import { Portrait } from './Portrait'
@@ -12,20 +12,31 @@ type RouteListProps = {
   /** The from- and to-artist, with their photos. */
   from: Artist
   to: Artist
+  /** The place in the list of the route shown, which is marked. */
+  shown: number
+  /** Shows the route at this place in the list. */
+  onOpen: (place: number) => void
+  /** Where the list was scrolled to when it closed, to open there again. */
+  place: RefObject<ListPlace | null>
 }
+
+/** Where the page and the scrolling box of the table were scrolled to. */
+export type ListPlace = { page: number; top: number; left: number }
 
 /**
  * The strongest routes as a table: per route the chain of artists with the
  * line of each hop, the number of hops and the number of tracks made together
  * along it. The route shown is marked; in the other routes an artist in the
- * same place as there is dimmed, so what differs stands out. A wide table
- * scrolls sideways, with hops and tracks staying in view on the right.
+ * same place as there is dimmed, so what differs stands out. A row opens its
+ * route, with the mouse or with Enter. A wide table scrolls sideways, with
+ * hops and tracks staying in view on the right.
  */
-export function RouteList({ routes, total, from, to }: RouteListProps) {
+export function RouteList({ routes, total, from, to, shown, onOpen, place }: RouteListProps) {
   const words = useWords()
   const scroller = useScrollEdges()
-  const shown = routes[0]
-  const hops = shown.types.length
+  useListPlace(scroller, place)
+  const marked = routes[shown] ?? routes[0]
+  const hops = marked.types.length
   // The lines of the hops share the room left by the artists equally.
   const style = { '--name-width': hops > 4 ? '126px' : '240px', '--line-width': `${100 / hops}%` } as CSSProperties
   return (
@@ -59,7 +70,14 @@ export function RouteList({ routes, total, from, to }: RouteListProps) {
               return (
                 <tr
                   key={route.artists.map((artist) => artist.id).join()}
-                  aria-current={i === 0 ? 'true' : undefined}
+                  tabIndex={0}
+                  onClick={() => onOpen(i)}
+                  onKeyDown={(event: KeyboardEvent) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    onOpen(i)
+                  }}
+                  aria-current={i === shown ? 'true' : undefined}
                   aria-label={words.routeLabel(
                     route.artists.map((artist) => artist.name),
                     route.strength,
@@ -70,7 +88,7 @@ export function RouteList({ routes, total, from, to }: RouteListProps) {
                   </td>
                   {line(0)}
                   {route.artists.slice(1, last).map((artist, k) => {
-                    const same = i > 0 && shown.artists[k + 1]?.id === artist.id
+                    const same = i !== shown && marked.artists[k + 1]?.id === artist.id
                     return [
                       <td key={`artist-${k}`} className="route-artist">
                         <span
@@ -96,6 +114,25 @@ export function RouteList({ routes, total, from, to }: RouteListProps) {
       </div>
     </div>
   )
+}
+
+/**
+ * Keeps where the page and the table were scrolled to when the list closes,
+ * and scrolls there again when it opens.
+ */
+function useListPlace(scroller: RefObject<HTMLDivElement | null>, place: RefObject<ListPlace | null>) {
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const at = place.current
+    if (box && at) {
+      window.scrollTo(0, at.page)
+      box.scrollTop = at.top
+      box.scrollLeft = at.left
+    }
+    return () => {
+      place.current = { page: window.scrollY, top: box?.scrollTop ?? 0, left: box?.scrollLeft ?? 0 }
+    }
+  }, [scroller, place])
 }
 
 /**

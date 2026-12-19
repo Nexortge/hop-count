@@ -41,11 +41,11 @@ The shortest chain of connections between a from-artist and a to-artist. If ther
 _Avoid_: chain
 
 **Route**:
-Any chain of connections from the from-artist to the to-artist as short as the path: the path is the strongest route, the others are other routes. The list behind "+N other routes" shows the 50 strongest routes, the path first, by strength: the number of tracks made together along the route.
+Any chain of connections from the from-artist to the to-artist as short as the path: the path is the strongest route, the others are other routes. The list behind "+N other routes" shows the 50 strongest routes, the path first, by strength: the number of tracks made together along the route. A route of that list can be opened: it is then shown in place of the path, with the proof track of each hop.
 _Avoid_: alternative, chain
 
 **Other route**:
-Another way from the from-artist to the to-artist, through other artists, just as short as the path but not the one shown. More tracks by the same two artists are no other route. Counted up to a million; from there on the page says "1M+".
+Another way from the from-artist to the to-artist, through other artists, just as short as the path but not the path itself. More tracks by the same two artists are no other route. Counted up to a million; from there on the page says "1M+".
 _Avoid_: alternative, other path
 
 **Hop**:

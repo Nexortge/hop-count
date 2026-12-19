@@ -37,6 +37,8 @@ export type Words = {
   routeLabel: (names: string[], strength: number) => string
   /** While the list is on its way. */
   loadingRoutes: string
+  /** Read out while the proof tracks of an opened route are on their way. */
+  loadingTracks: string
   /** Closes the list. */
   backToRoute: string
   /** The name of the Genius search for a proof track, such as "Poetic Justice on Genius". */
@@ -115,6 +117,7 @@ const EN: Words = {
   tracksColumn: 'tracks',
   routeLabel: routeLabelWith((n) => `${enCount(n)} ${n === 1 ? 'track' : 'tracks'}`),
   loadingRoutes: 'Loading routes…',
+  loadingTracks: 'Loading tracks…',
   backToRoute: 'Back to route',
   geniusLabel: (title) => `${title} on Genius`,
   memberOf: (group) => `member of ${group}`,
@@ -163,6 +166,7 @@ const NL: Words = {
   tracksColumn: 'nummers',
   routeLabel: routeLabelWith((n) => `${nlCount(n)} ${n === 1 ? 'nummer' : 'nummers'}`),
   loadingRoutes: 'Routes laden…',
+  loadingTracks: 'Nummers laden…',
   backToRoute: 'Terug naar route',
   geniusLabel: (title) => `${title} op Genius`,
   memberOf: (group) => `lid van ${group}`,

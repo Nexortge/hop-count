@@ -133,6 +133,22 @@ impl Backend {
             .unwrap_or_else(|| panic!("no routes: {answer}"))
             .clone()
     }
+
+    /// A route through these artists, looked up by exact name, with the
+    /// proof track of each hop: the status and the API's answer.
+    pub async fn route(&self, names: &[&str]) -> (StatusCode, Value) {
+        let mut ids = Vec::new();
+        for name in names {
+            ids.push(self.artist_id(name).await);
+        }
+        self.get(&route_uri(&ids)).await
+    }
+}
+
+/// The request for the route through the artists with these ids.
+pub fn route_uri<'a>(ids: impl IntoIterator<Item = &'a Value>) -> String {
+    let ids: Vec<_> = ids.into_iter().map(Value::to_string).collect();
+    format!("/api/route?artists={}", ids.join(","))
 }
 
 /// The names of the artists in a path, in order; empty for "no path".

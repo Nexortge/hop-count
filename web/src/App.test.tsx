@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import type { Artist, HopCountApi, LinkType, PathResponse, Route } from './api'
+import type { Artist, HopCountApi, LinkType, PathResponse, ProvenRoute, Route } from './api'
 import { App } from './App'
 import { WORDS, type Words } from './text'
 
@@ -26,8 +26,15 @@ const NIRVANA_UK: Artist = {
 }
 const ARTISTS = [DRAKE, KENDRICK, DOOM, GROHL, NIRVANA, VERA, NIRVANA_UK]
 
-/** A fake server: finds artists by the start of their name, and answers paths and routes from a table. */
-function fakeApi(paths: Record<string, PathResponse>, routes: Record<string, Route[]> = {}): HopCountApi {
+/**
+ * A fake server: finds artists by the start of their name, and answers paths,
+ * routes and opened routes (by their artist ids, such as "3,1,4,5") from a table.
+ */
+function fakeApi(
+  paths: Record<string, PathResponse>,
+  routes: Record<string, Route[]> = {},
+  opened: Record<string, ProvenRoute | Promise<ProvenRoute>> = {},
+): HopCountApi {
   return {
     findArtists: async (query) =>
       ARTISTS.filter((a) => a.name.toLowerCase().startsWith(query.toLowerCase())),
@@ -40,6 +47,11 @@ function fakeApi(paths: Record<string, PathResponse>, routes: Record<string, Rou
       const found = routes[`${from}-${to}`]
       if (!found) throw new Error(`no fake routes for ${from}-${to}`)
       return found
+    },
+    openRoute: async (artists) => {
+      const route = opened[artists.join()]
+      if (!route) throw new Error(`no fake route ${artists.join()}`)
+      return route
     },
   }
 }
@@ -90,6 +102,16 @@ const THREE_HOP_ROUTES: Route[] = [
 ]
 
 const withPhoto = (a: Artist): Artist => ({ ...a, image: `/api/artists/${a.id}/photo` })
+
+/** The second of THREE_HOP_ROUTES, opened: with the proof track of each hop. */
+const SECOND_ROUTE: ProvenRoute = {
+  artists: [DOOM, DRAKE, GROHL, NIRVANA].map(withPhoto),
+  links: [
+    { type: 'feature', title: 'Doom Verse', credits: [{ names: ['MF DOOM'] }, { role: 'Featuring', names: ['Drake'] }], album: 'Tape', year: 2009, others: 2 },
+    { type: 'feature', title: 'Drake Duet', credits: [{ names: ['Drake', 'Dave Grohl'] }], album: 'Duets', year: 2015, others: 0 },
+    { type: 'member', title: 'Nirvana', credits: [], others: 0 },
+  ],
+}
 
 /** One hop, with a photo of each artist and the cover of the proof track. */
 const ONE_HOP_PICTURED: PathResponse = {
@@ -784,6 +806,128 @@ describe('the strongest routes', () => {
     renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
     await user.click(await screen.findByRole('button', { name: '+2,481 other routes' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server did not answer.')
+  })
+})
+
+describe('an opened route', () => {
+  /** The ids of the second of THREE_HOP_ROUTES, as the server is asked for it. */
+  const SECOND = '3,1,4,5'
+
+  /**
+   * Searches the path from MF DOOM to Nirvana and opens the list of routes.
+   * The server knows the second route (`null`: it does not answer), and keeps
+   * track of the routes it is asked to open.
+   */
+  async function openList(user: User, proven: ProvenRoute | Promise<ProvenRoute> | null = SECOND_ROUTE) {
+    const opened: string[] = []
+    const api = fakeApi({ '3-5': THREE_HOPS }, { '3-5': THREE_HOP_ROUTES }, proven ? { [SECOND]: proven } : {})
+    renderApp({
+      ...api,
+      openRoute: (artists) => {
+        opened.push(artists.join())
+        return api.openRoute(artists)
+      },
+    })
+    await search(user, DOOM, NIRVANA)
+    await openListAgain(user)
+    return opened
+  }
+
+  /** Opens the list again from a route, and gives its rows. */
+  async function openListAgain(user: User) {
+    await user.click(await screen.findByRole('button', { name: '+2,481 other routes' }))
+    await screen.findByRole('table', { name: 'Other routes' })
+    return listRows()
+  }
+
+  /** The rows of the open list, without the row of column headers. */
+  const listRows = () => within(screen.getByRole('table', { name: 'Other routes' })).getAllByRole('row').slice(1)
+
+  /** The titles of the proof tracks on the page. */
+  const titles = () => screen.queryAllByRole('link', { name: /on Genius$/ }).map((link) => link.textContent)
+
+  it('shows the route with the proof track of each hop, like the path', async () => {
+    const user = userEvent.setup()
+    await openList(user)
+    await user.click(listRows()[1])
+
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    const path = await screen.findByRole('list', { name: 'Path' })
+    expect(await within(path).findByText('Doom Verse')).toBeInTheDocument()
+    expect(titles()).toEqual(['Doom Verse', 'Drake Duet'])
+    expect(within(path).getByText('member of Nirvana')).toBeInTheDocument()
+    expect(within(path).getByText('Featuring: Drake', { exact: false })).toBeInTheDocument()
+    expect(within(path).getByText('Drake')).toBeInTheDocument()
+    expect(picture('/api/artists/1/photo')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('3 hops from MF DOOM to Nirvana')
+    // The way back to the list is where the focus goes.
+    expect(screen.getByRole('button', { name: '+2,481 other routes' })).toHaveFocus()
+  })
+
+  it('opens with the keyboard too', async () => {
+    const user = userEvent.setup()
+    await openList(user)
+    listRows()[1].focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText('Doom Verse')).toBeInTheDocument()
+  })
+
+  it('shows the names and kinds of connection while the proof tracks are on their way', async () => {
+    const user = userEvent.setup()
+    let answer: (route: ProvenRoute) => void = () => {}
+    await openList(user, new Promise<ProvenRoute>((resolve) => (answer = resolve)))
+    await user.click(listRows()[1])
+
+    const path = screen.getByRole('list', { name: 'Path' })
+    expect(path.closest('[aria-busy="true"]')).not.toBeNull()
+    expect(within(path).getByText('Drake')).toBeInTheDocument()
+    expect(within(path).getAllByText('feature')).toHaveLength(3)
+    expect(titles()).toEqual([])
+    expect(screen.getByRole('status')).toHaveTextContent('Loading tracks…')
+
+    await act(async () => answer(SECOND_ROUTE))
+    expect(titles()).toEqual(['Doom Verse', 'Drake Duet'])
+    expect(path.closest('[aria-busy="true"]')).toBeNull()
+  })
+
+  it('asks for the proof tracks only of the route opened, and only once', async () => {
+    const user = userEvent.setup()
+    const opened = await openList(user)
+    expect(opened).toEqual([])
+
+    await user.click(listRows()[1])
+    await screen.findByText('Doom Verse')
+    await user.click((await openListAgain(user))[1])
+    await screen.findByText('Doom Verse')
+    // The first route is the path, whose proof tracks are already there.
+    await user.click((await openListAgain(user))[0])
+    expect(await screen.findByText('Some Beat')).toBeInTheDocument()
+    expect(opened).toEqual([SECOND])
+  })
+
+  it('goes back to the list, with the route opened marked, and to the path through the first route', async () => {
+    const user = userEvent.setup()
+    await openList(user)
+    await user.click(listRows()[1])
+    await screen.findByText('Doom Verse')
+
+    const rows = await openListAgain(user)
+    expect(rows[1]).toHaveAttribute('aria-current', 'true')
+    expect(rows[0]).not.toHaveAttribute('aria-current')
+    // Compared to the route opened now: Dave Grohl is in the same place.
+    expect(within(rows[0]).getByText('Dave Grohl')).toHaveClass('text-ink-muted')
+    expect(within(rows[0]).getByText('Kendrick Lamar')).not.toHaveClass('text-ink-muted')
+
+    await user.click(rows[0])
+    expect(await screen.findByText('Some Beat')).toBeInTheDocument()
+    expect(titles()).toEqual(['Some Beat', 'A Duet'])
+  })
+
+  it('says so when the server does not answer', async () => {
+    const user = userEvent.setup()
+    await openList(user, null)
+    await user.click(listRows()[1])
     expect(await screen.findByRole('alert')).toHaveTextContent('The server did not answer.')
   })
 })

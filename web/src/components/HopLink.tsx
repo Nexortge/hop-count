@@ -2,15 +2,41 @@ import type { CreditLine, Link } from '../api'
 import { useWords } from '../language'
 import { AlbumCover } from './Portrait'
 
+/** A hop whose proof track is on its way: only the kind of connection is known. */
+export type PendingLink = Pick<Link, 'type'>
+
 type HopLinkProps = {
-  link: Link
+  link: Link | PendingLink
   /** A member who made no track with their group has the group itself as proof. */
   groupOnly?: boolean
 }
 
-/** One hop: the kind of connection and the proof track, with its credits, album and year. */
+/**
+ * One hop: the kind of connection and the proof track, with its credits,
+ * album and year. While the proof track is on its way, grey bars hold the
+ * place of the title and the lines under it.
+ */
 export function HopLink({ link, groupOnly }: HopLinkProps) {
   const words = useWords()
+  if (!('title' in link)) {
+    return (
+      <div className="hop-link flex min-w-0 items-start gap-4">
+        <AlbumCover />
+        <div className="grid min-w-0 flex-1 gap-1">
+          <p className="type-relation mb-1 text-ink-muted">{words.linkType[link.type]}</p>
+          <p className="type-title">
+            <span className="placeholder w-[min(160px,100%)]" />
+          </p>
+          <p className="type-meta">
+            <span className="placeholder w-[min(260px,100%)]" />
+          </p>
+          <p className="type-meta">
+            <span className="placeholder w-[min(200px,100%)]" />
+          </p>
+        </div>
+      </div>
+    )
+  }
   const albumAndYear = [link.album, link.year].filter((part) => part !== undefined && part !== '').join(' · ')
   return (
     <div className="hop-link flex min-w-0 items-start gap-4">

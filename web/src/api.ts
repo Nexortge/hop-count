@@ -56,9 +56,14 @@ export type SearchTrace = {
   checked: number
 }
 
-export type PathResult = SearchTrace & {
+/** A route with the proof track of each hop, such as the path. */
+export type ProvenRoute = {
   artists: Artist[]
+  /** `links[i]` lies between `artists[i]` and `artists[i + 1]`. */
   links: Link[]
+}
+
+export type PathResult = SearchTrace & ProvenRoute & {
   /** Number of other routes as short as the path; `ROUTE_LIMIT` stands for a million or more. */
   otherRoutes: number
 }
@@ -86,6 +91,8 @@ export type HopCountApi = {
   findPath(from: number, to: number): Promise<PathResponse>
   /** The strongest routes as short as the path, the path first; none if there is no path. */
   findRoutes(from: number, to: number): Promise<Route[]>
+  /** A route of that list, by the ids of its artists, with the proof track of each hop. */
+  openRoute(artists: number[]): Promise<ProvenRoute>
 }
 
 /** The real server, over HTTP. */
@@ -94,6 +101,7 @@ export const httpApi: HopCountApi = {
   findPath: (from, to) => getJson(`/api/path?from=${from}&to=${to}`),
   findRoutes: async (from, to) =>
     (await getJson<{ routes: Route[] }>(`/api/routes?from=${from}&to=${to}`)).routes,
+  openRoute: (artists) => getJson(`/api/route?artists=${artists.join()}`),
 }
 
 async function getJson<T>(url: string): Promise<T> {

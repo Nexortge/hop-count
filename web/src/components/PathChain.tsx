@@ -1,18 +1,21 @@
 import type { CSSProperties, ReactNode } from 'react'
 import type { Artist, Link } from '../api'
 import { useWords } from '../language'
-import { HopLink } from './HopLink'
+import { HopLink, type PendingLink } from './HopLink'
 import { Portrait } from './Portrait'
 import { RelationLine } from './RelationLine'
 
-type PathChainProps = {
-  artists: Artist[]
-  /** `links[i]` lies between `artists[i]` and `artists[i + 1]`. */
-  links: Link[]
+/** What a route shows of an artist: an opened route has only names until its proof tracks are there. */
+type ShownArtist = Pick<Artist, 'id' | 'name' | 'image'>
+
+type PathChainProps<A extends ShownArtist> = {
+  artists: A[]
+  /** `links[i]` lies between `artists[i]` and `artists[i + 1]`; pending while its proof track is on its way. */
+  links: (Link | PendingLink)[]
   /** Draw the path hop by hop, for a fresh result. */
   animate?: boolean
   /** Search again from an artist in the path; offered for every artist but the from-artist. */
-  onPick?: (artist: Artist) => void
+  onPick?: (artist: A) => void
 }
 
 const ROW = 'grid grid-cols-[var(--spacing-portrait-lg)_minmax(0,1fr)] gap-4'
@@ -26,7 +29,7 @@ export const NARROW_CHAIN =
  * artists the line and the proof track of their hop. The colors run from the
  * from-artist to the to-artist.
  */
-export function PathChain({ artists, links, animate, onPick }: PathChainProps) {
+export function PathChain<A extends ShownArtist>({ artists, links, animate, onPick }: PathChainProps<A>) {
   const last = Math.max(1, artists.length - 1)
   const words = useWords()
   return (
@@ -62,15 +65,15 @@ export function PathChain({ artists, links, animate, onPick }: PathChainProps) {
   )
 }
 
-type ChainArtistProps = {
-  artist: Artist
+type ChainArtistProps<A extends ShownArtist> = {
+  artist: A
   tone: number
   /** Makes the artist a button that searches again from them. */
-  onPick?: (artist: Artist) => void
+  onPick?: (artist: A) => void
 }
 
 /** An artist in a chain: their portrait in the color of their place on the path, and their name. */
-export function ChainArtist({ artist, tone, onPick }: ChainArtistProps) {
+export function ChainArtist<A extends ShownArtist>({ artist, tone, onPick }: ChainArtistProps<A>) {
   const words = useWords()
   const content = (
     <>
@@ -113,6 +116,6 @@ export function ChainGap({ middle, aside }: { middle: ReactNode; aside?: ReactNo
 }
 
 /** A member who made no track with their group: the proof is the group, without an album. */
-function isGroupOnly(link: Link, a: Artist, b: Artist) {
-  return link.type === 'member' && !link.album && (a.name === link.title || b.name === link.title)
+function isGroupOnly(link: Link | PendingLink, a: ShownArtist, b: ShownArtist) {
+  return 'title' in link && link.type === 'member' && !link.album && (a.name === link.title || b.name === link.title)
 }

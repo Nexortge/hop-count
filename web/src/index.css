@@ -278,6 +278,14 @@
   animation: fade-in 0.3s ease-out backwards;
   animation-delay: calc(var(--i) * 0.32s + 0.12s);
 }
+/* The place of a text that is on its way: a grey bar in its line. */
+.placeholder {
+  display: inline-block;
+  height: 1lh;
+  vertical-align: top;
+  background: linear-gradient(var(--color-surface-raised), var(--color-surface-raised)) center / 100% 70% no-repeat;
+}
+
 @keyframes draw-line {
   from {
     transform: scaleY(0);
@@ -541,6 +549,11 @@
   }
 }
 
+/* A route opened from the list, or the path again: it fades in, it doesn't draw itself again. */
+.route-appear {
+  animation: appear 0.12s ease-out;
+}
+
 .route-list {
   position: relative;
   min-width: 0;
@@ -566,8 +579,17 @@
 .route-table tr {
   --row: var(--color-ground);
 }
+.route-table tbody tr {
+  cursor: pointer;
+}
+.route-table tbody tr:hover {
+  --row: var(--color-surface-raised);
+}
 .route-table tr[aria-current="true"] {
   --row: var(--color-line);
+}
+.route-table tbody tr:focus-visible {
+  outline-offset: -2px;
 }
 .route-table td,
 .route-table th {

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { httpApi, type Artist, type HopCountApi, type LinkType, type PathResponse, type Route } from './api'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from 'react'
+import { httpApi, type Artist, type HopCountApi, type LinkType, type PathResponse } from './api'
 import { NoPath } from './components/NoPath'
 import { HopTotal } from './components/HopTotal'
 import { OtherRoutes } from './components/OtherRoutes'
@@ -8,13 +8,14 @@ import { PathSearch } from './components/PathSearch'
 import { Record } from './components/Record'
 import { RecordLogo } from './components/RecordLogo'
 import { RelationKey } from './components/RelationKey'
-import { RouteList } from './components/RouteList'
+import { RouteList, type ListPlace } from './components/RouteList'
 import { RESULT_GRID, RESULT_SIDE } from './components/layout'
 import { SearchAnimation, type SearchAnswer } from './components/SearchAnimation'
 import { reducedMotion } from './motion'
 import { LanguageSwitch } from './components/LanguageSwitch'
 import { useDocumentLanguage, useWords } from './language'
 import type { Words } from './text'
+import { useRoutes, type Routes } from './routes'
 
 /**
  * One artist field: what was typed, the suggestions, the text those
@@ -55,8 +56,8 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   const [start, setStart] = useState(true)
   /** The record flies from the start screen to the result; later searches leave it where it is. */
   const [flight, setFlight] = useState(false)
-  /** The list of the strongest routes is open, in place of the path. */
-  const [routesOpen, setRoutesOpen] = useState(false)
+  /** The strongest routes of the result, and which one is shown. */
+  const routes = useRoutes(api)
   const toInput = useRef<HTMLInputElement>(null)
   const searches = useRef(0)
   const glide = useGlide()
@@ -75,7 +76,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
     setStart(false)
     setSearch({ id: mine, from: a, to: b })
     setResult(null)
-    setRoutesOpen(false)
+    routes.reset()
     setFailed(false)
     let response: PathResponse
     try {
@@ -107,7 +108,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
     from.reset()
     to.reset()
     setResult(null)
-    setRoutesOpen(false)
+    routes.reset()
     setSearch(null)
     setFailed(false)
   }
@@ -123,7 +124,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   function retry() {
     to.reset()
     setResult(null)
-    setRoutesOpen(false)
+    routes.reset()
     toInput.current?.focus()
   }
 
@@ -140,7 +141,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   const header = useRef<HTMLElement>(null)
   useRecordSpot(page, header)
   const sign = result ? ('noPath' in result.response ? '?' : String(result.response.links.length)) : ''
-  const listing = routesOpen && !!result
+  const listing = routes.listOpen && !!result
 
   return (
     <main
@@ -158,7 +159,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
         onSwap={swap}
       />
       <p role="status" className="sr-only">
-        {announcement(words, loading, result, listing)}
+        {announcement(words, loading, result, listing, routes.opened?.proven === 'loading')}
       </p>
       {failed && (
         <p role="alert" className="type-body text-ink-muted">
@@ -175,9 +176,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
           <ResultView
             result={result}
             countTime={searchTime > 0 ? COUNT_TIME : 0}
-            routesOpen={routesOpen}
-            onRoutesOpen={setRoutesOpen}
-            loadRoutes={() => api.findRoutes(result.from.id, result.to.id)}
+            routes={routes}
             onRetry={retry}
             onPick={pick}
           />
@@ -188,10 +187,11 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   )
 }
 
-function announcement(words: Words, loading: boolean, result: Result | null, listing: boolean) {
+function announcement(words: Words, loading: boolean, result: Result | null, listing: boolean, tracksLoading: boolean) {
   if (loading) return words.searching
   if (!result) return ''
   if (listing) return words.otherRoutesList
+  if (tracksLoading) return words.loadingTracks
   const { response, from, to } = result
   if ('noPath' in response) return words.noPath
   return words.pathAnnouncement(response.links.length, from.name, to.name)
@@ -201,90 +201,137 @@ type ResultViewProps = {
   result: Result
   /** How long numbers take to count up, in ms; 0 shows them at once. */
   countTime: number
-  /** The list of the strongest routes is open, in place of the path. */
-  routesOpen: boolean
-  onRoutesOpen: (open: boolean) => void
-  /** Asks the server for the strongest routes. */
-  loadRoutes: () => Promise<Route[]>
+  /** The strongest routes of this result, and which one is shown. */
+  routes: Routes
   onRetry: () => void
   onPick: (artist: Artist) => void
 }
 
-/** The strongest routes of a result: on their way, there, or the server gave no answer. */
-type Routes = 'loading' | Route[] | 'failed'
-
-function ResultView({ result, countTime, routesOpen, onRoutesOpen, loadRoutes, onRetry, onPick }: ResultViewProps) {
+function ResultView({ result, countTime, routes, onRetry, onPick }: ResultViewProps) {
   const { response } = result
   const words = useWords()
-  /** Asked for the first time the list opens, then kept for this result. */
-  const [routes, setRoutes] = useState<Routes | null>(null)
-
-  function toggleRoutes() {
-    onRoutesOpen(!routesOpen)
-    if (routesOpen || (routes && routes !== 'failed')) return
-    setRoutes('loading')
-    loadRoutes().then(setRoutes, () => setRoutes('failed'))
-  }
+  const section = useRef<HTMLElement>(null)
+  /** Where the list was scrolled to, to open there again. */
+  const listPlace = useRef<ListPlace | null>(null)
+  const { listOpen, closeList } = routes
 
   useEffect(() => {
-    if (!routesOpen) return
+    if (!listOpen) return
     // Escape closes the list, but not when it closes the suggestions of a field.
     const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) onRoutesOpen(false)
+      if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) closeList()
     }
     document.addEventListener('keydown', close)
     return () => document.removeEventListener('keydown', close)
-  }, [routesOpen, onRoutesOpen])
+  }, [listOpen, closeList])
 
-  return (
-    <section
-      aria-label={words.result}
-      className={`pop ${RESULT_GRID}${routesOpen ? ' result-routes' : ''}`}
-    >
-      {'noPath' in response ? (
+  // Leaving the list, the route shown starts at the top of the page.
+  const wasOpen = useRef(listOpen)
+  /** The path draws itself hop by hop until the list first opens; after that a route only fades in. */
+  const [fresh, setFresh] = useState(true)
+  useLayoutEffect(() => {
+    if (listOpen) setFresh(false)
+    if (wasOpen.current && !listOpen) window.scrollTo(0, 0)
+    wasOpen.current = listOpen
+  }, [listOpen])
+
+  function openRoute(place: number) {
+    routes.open(place)
+    // The button stays, as the way back to the list.
+    section.current?.querySelector<HTMLElement>('.other-routes')?.focus({ preventScroll: true })
+  }
+
+  if ('noPath' in response) {
+    return (
+      <section aria-label={words.result} className={`pop ${RESULT_GRID}`}>
         <NoPath from={result.from} to={result.to} onRetry={onRetry}>
           <DataSource />
         </NoPath>
+      </section>
+    )
+  }
+
+  const { list, opened } = routes
+  const types = opened ? opened.listed.types : response.links.map((link) => link.type)
+  const ends = [response.artists[0], response.artists[response.artists.length - 1]]
+  return (
+    <section
+      ref={section}
+      aria-label={words.result}
+      className={`pop ${RESULT_GRID}${listOpen ? ' result-routes' : ''}`}
+    >
+      <div className={`result-side ${RESULT_SIDE}`}>
+        <HopTotal hops={response.links.length} checked={response.checked} />
+        <OtherRoutes
+          routes={response.otherRoutes}
+          countTime={countTime}
+          open={listOpen}
+          onToggle={() => routes.toggleList(result.from.id, result.to.id)}
+        />
+        {/* The routes in the list may have any kind of connection. */}
+        <RelationKey types={LINK_TYPES.filter((type) => listOpen || types.includes(type))} />
+        <DataSource />
+      </div>
+      {!listOpen ? (
+        !opened ? (
+          <ShownRoute artists={response.artists} links={response.links} fresh={fresh} onPick={onPick} />
+        ) : opened.proven === 'failed' ? (
+          <p role="alert" className="type-body text-ink-muted">
+            {words.serverError}
+          </p>
+        ) : opened.proven === 'loading' ? (
+          // The names and kinds of connection are known; the proof tracks are on their way.
+          <ShownRoute
+            busy
+            artists={opened.listed.artists.map((artist, i, all) =>
+              i === 0 ? ends[0] : i === all.length - 1 ? ends[1] : artist,
+            )}
+            links={opened.listed.types.map((type) => ({ type }))}
+          />
+        ) : (
+          <ShownRoute artists={opened.proven.artists} links={opened.proven.links} onPick={onPick} />
+        )
+      ) : list === 'failed' ? (
+        <p role="alert" className="route-list type-body text-ink-muted">
+          {words.serverError}
+        </p>
+      ) : list === 'loading' || list === null ? (
+        <p aria-busy className="route-list type-meta text-ink-muted">
+          {words.loadingRoutes}
+        </p>
       ) : (
-        <>
-          <div className={`result-side ${RESULT_SIDE}`}>
-            <HopTotal hops={response.links.length} checked={response.checked} />
-            <OtherRoutes
-              routes={response.otherRoutes}
-              countTime={countTime}
-              open={routesOpen}
-              onToggle={toggleRoutes}
-            />
-            {/* The routes in the list may have any kind of connection. */}
-            <RelationKey
-              types={LINK_TYPES.filter((type) => routesOpen || response.links.some((link) => link.type === type))}
-            />
-            <DataSource />
-          </div>
-          {!routesOpen ? (
-            <PathChain artists={response.artists} links={response.links} animate onPick={onPick} />
-          ) : routes === 'failed' ? (
-            <p role="alert" className="route-list type-body text-ink-muted">
-              {words.serverError}
-            </p>
-          ) : routes === 'loading' || routes === null ? (
-            <p aria-busy className="route-list type-meta text-ink-muted">
-              {words.loadingRoutes}
-            </p>
-          ) : (
-            // The server gives no routes only without a path, which has no list.
-            routes.length > 0 && (
-              <RouteList
-                routes={routes}
-                total={response.otherRoutes + 1}
-                from={response.artists[0]}
-                to={response.artists[response.artists.length - 1]}
-              />
-            )
-          )}
-        </>
+        // The server gives no routes only without a path, which has no list.
+        list.length > 0 && (
+          <RouteList
+            routes={list}
+            total={response.otherRoutes + 1}
+            from={ends[0]}
+            to={ends[1]}
+            shown={routes.shown}
+            onOpen={openRoute}
+            place={listPlace}
+          />
+        )
       )}
     </section>
+  )
+}
+
+/**
+ * The route shown next to the side of the result: the path, or a route
+ * opened from the list. A fresh path draws itself hop by hop; else the route
+ * fades in. Busy while its proof tracks are on their way: the same element
+ * then, so the route doesn't appear twice.
+ */
+function ShownRoute<A extends Pick<Artist, 'id' | 'name' | 'image'>>({
+  busy,
+  fresh,
+  ...route
+}: { busy?: boolean; fresh?: boolean } & Omit<ComponentProps<typeof PathChain<A>>, 'animate'>) {
+  return (
+    <div aria-busy={busy || undefined} className={`min-w-0${fresh ? '' : ' route-appear'}`}>
+      <PathChain {...route} animate={fresh} />
+    </div>
   )
 }
 
