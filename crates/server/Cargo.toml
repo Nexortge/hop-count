@@ -2,7 +2,7 @@
 name = "server"
 version = "0.1.0"
 edition.workspace = true
-description = "Lokale webserver: API en de gebouwde frontend"
+description = "Local web server: the API and the built frontend"
 
 [dependencies]
 graph.workspace = true

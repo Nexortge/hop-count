@@ -1,9 +1,9 @@
-//! Leest een Discogs-dump als stroom van records.
+//! Reads a Discogs dump as a stream of records.
 //!
-//! Een dump is één groot XML-document met daarin miljoenen kleine records
-//! (`<artist>`, `<master>`, `<release>`). Het document past niet in het
-//! geheugen, één record wel: elk record wordt een kleine boom van
-//! [`Element`]en die de aanroeper uitleest en dan weggooit.
+//! A dump is one big XML document containing millions of small records
+//! (`<artist>`, `<master>`, `<release>`). The document doesn't fit in
+//! memory, but a single record does: each record becomes a small tree of
+//! [`Element`]s that the caller reads and then throws away.
 
 use std::io::BufRead;
 
@@ -11,7 +11,7 @@ use anyhow::Context;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-/// Een XML-element van één record.
+/// An XML element of one record.
 #[derive(Debug, Default)]
 pub struct Element {
     pub name: String,
@@ -21,7 +21,7 @@ pub struct Element {
 }
 
 impl Element {
-    /// De waarde van een attribuut.
+    /// The value of an attribute.
     pub fn attr(&self, name: &str) -> Option<&str> {
         self.attrs
             .iter()
@@ -29,24 +29,24 @@ impl Element {
             .map(|(_, value)| value.as_str())
     }
 
-    /// Het eerste kind met deze naam.
+    /// The first child with this name.
     pub fn child(&self, name: &str) -> Option<&Element> {
         self.children.iter().find(|child| child.name == name)
     }
 
-    /// Alle kinderen met deze naam.
+    /// All children with this name.
     pub fn children_named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Element> {
         self.children.iter().filter(move |child| child.name == name)
     }
 
-    /// De tekst van het eerste kind met deze naam, als die niet leeg is.
+    /// The text of the first child with this name, if it is not empty.
     pub fn child_text(&self, name: &str) -> Option<&str> {
         self.child(name)
             .map(|child| child.text.trim())
             .filter(|text| !text.is_empty())
     }
 
-    /// De kinderen van het kind `list`, met naam `item`; leeg als `list` ontbreekt.
+    /// The children named `item` of the child `list`; empty if `list` is missing.
     pub fn list<'a>(&'a self, list: &str, item: &'a str) -> impl Iterator<Item = &'a Element> {
         self.child(list)
             .into_iter()
@@ -54,9 +54,9 @@ impl Element {
     }
 }
 
-/// Roept `on_record` aan voor elk element `record` direct onder de wortel.
-/// Kinderen met een naam uit `skip` (zoals `videos` of `notes`) worden
-/// overgeslagen zonder ze in het geheugen op te bouwen.
+/// Calls `on_record` for each `record` element directly under the root.
+/// Children with a name from `skip` (such as `videos` or `notes`) are
+/// skipped without building them in memory.
 pub fn for_each_record(
     input: impl BufRead,
     record: &str,
@@ -66,14 +66,14 @@ pub fn for_each_record(
     let mut reader = Reader::from_reader(input);
     let mut buf = Vec::new();
     let mut skip_buf = Vec::new();
-    // Open elementen binnen het huidige record; leeg buiten een record.
+    // Open elements within the current record; empty outside a record.
     let mut open: Vec<Element> = Vec::new();
     let mut depth = 0usize;
 
     loop {
         let event = reader
             .read_event_into(&mut buf)
-            .with_context(|| format!("XML-fout rond byte {}", reader.buffer_position()))?;
+            .with_context(|| format!("XML error around byte {}", reader.buffer_position()))?;
         match event {
             Event::Start(start) => {
                 depth += 1;

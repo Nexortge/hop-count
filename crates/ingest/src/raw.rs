@@ -1,12 +1,12 @@
-//! Het tussenbestand tussen fase A en fase B.
+//! The intermediate file between phase A and phase B.
 //!
-//! Fase A schrijft hier de ruwe gegevens uit de dumps in, zonder regels toe
-//! te passen: artiesten, masters en releases met al hun credits en de ruwe
-//! rolnamen. Fase B leest het terug en past de regels toe. Zo hoeft een
-//! aangepaste regel de dumps niet opnieuw te lezen.
+//! Phase A writes the raw data from the dumps into it, without applying any
+//! rules: artists, masters and releases with all their credits and the raw
+//! role names. Phase B reads it back and applies the rules. That way a
+//! changed rule doesn't require reading the dumps again.
 //!
-//! Formaat: een kop, daarna records na elkaar, elk als lengte (u32, little
-//! endian) gevolgd door het record in postcard-codering.
+//! Format: a header, then records one after another, each as a length (u32,
+//! little endian) followed by the record in postcard encoding.
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
-/// Bestandsnaam van het tussenbestand in de build-map.
+/// File name of the intermediate file in the build directory.
 pub const RAW_FILE: &str = "raw.bin";
 
 const MAGIC: &[u8; 8] = b"HOPRAW\0\0";
@@ -49,11 +49,11 @@ pub struct RawRelease {
     pub title: String,
     pub year: Option<u16>,
     pub genres: Vec<String>,
-    /// Formaat-omschrijvingen, zoals "Album" of "Unofficial Release".
+    /// Format descriptions, such as "Album" or "Unofficial Release".
     pub format_descriptions: Vec<String>,
-    /// Hoofdartiesten van de release.
+    /// Main artists of the release.
     pub artists: Vec<RawCredit>,
-    /// Extra artiesten op releaseniveau (producers, schrijvers, ...).
+    /// Extra artists at release level (producers, writers, ...).
     pub extra_artists: Vec<RawCredit>,
     pub tracks: Vec<RawTrack>,
 }
@@ -62,9 +62,9 @@ pub struct RawRelease {
 pub struct RawTrack {
     pub position: String,
     pub title: String,
-    /// Hoofdartiesten van de track; leeg betekent: die van de release.
+    /// Main artists of the track; empty means: those of the release.
     pub artists: Vec<RawCredit>,
-    /// Extra artiesten op de track, zoals gastartiesten ("Featuring").
+    /// Extra artists on the track, such as guest artists ("Featuring").
     pub extra_artists: Vec<RawCredit>,
 }
 
@@ -72,17 +72,17 @@ pub struct RawTrack {
 pub struct RawCredit {
     pub artist: u32,
     pub name: String,
-    /// De naamvariant zoals op de plaat (Discogs: ANV).
+    /// The name variation as printed on the record (Discogs: ANV).
     pub anv: Option<String>,
-    /// De ruwe rolnaam, zoals "Vocals [Featuring]"; leeg bij hoofdartiesten.
+    /// The raw role name, such as "Vocals [Featuring]"; empty for main artists.
     pub role: String,
-    /// Bij credits op releaseniveau: voor welke tracks ze gelden, zoals "A1, B2".
+    /// For release-level credits: which tracks they apply to, such as "A1, B2".
     pub tracks: Option<String>,
 }
 
-/// Schrijft het tussenbestand. Er wordt eerst naar een tijdelijk bestand
-/// geschreven; pas [`RawWriter::finish`] zet het op zijn plek, zodat een
-/// afgebroken fase A nooit een half tussenbestand achterlaat.
+/// Writes the intermediate file. It is written to a temporary file first;
+/// only [`RawWriter::finish`] moves it into place, so an interrupted phase A
+/// never leaves a half-written intermediate file behind.
 pub struct RawWriter {
     out: BufWriter<File>,
     temp: PathBuf,
@@ -94,7 +94,7 @@ impl RawWriter {
     pub fn create(path: &Path) -> anyhow::Result<Self> {
         let temp = path.with_extension("tmp");
         let file =
-            File::create(&temp).with_context(|| format!("kan {} niet maken", temp.display()))?;
+            File::create(&temp).with_context(|| format!("cannot create {}", temp.display()))?;
         let mut out = BufWriter::with_capacity(1 << 20, file);
         out.write_all(MAGIC)?;
         out.write_all(&FORMAT_VERSION.to_le_bytes())?;
@@ -118,46 +118,46 @@ impl RawWriter {
     pub fn finish(self) -> anyhow::Result<()> {
         self.out.into_inner()?.sync_all()?;
         std::fs::rename(&self.temp, &self.path)
-            .with_context(|| format!("kan {} niet maken", self.path.display()))?;
+            .with_context(|| format!("cannot create {}", self.path.display()))?;
         Ok(())
     }
 }
 
-/// Leest het tussenbestand en roept `on_record` aan voor elk record, in de
-/// volgorde waarin ze geschreven zijn.
+/// Reads the intermediate file and calls `on_record` for each record, in the
+/// order they were written.
 pub fn read_raw(
     path: &Path,
     mut on_record: impl FnMut(RawRecord) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    let file = File::open(path).with_context(|| format!("kan {} niet openen", path.display()))?;
+    let file = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     let mut input = BufReader::with_capacity(1 << 20, file);
     let mut header = [0u8; 12];
     input.read_exact(&mut header)?;
     if &header[..8] != MAGIC {
-        bail!("{} is geen Hop Count-tussenbestand", path.display());
+        bail!("{} is not a Hop Count intermediate file", path.display());
     }
     let version = u32::from_le_bytes(header[8..].try_into()?);
     if version != FORMAT_VERSION {
         bail!(
-            "{} heeft formaatversie {version}, verwacht {FORMAT_VERSION}: draai fase A opnieuw",
+            "{} has format version {version}, expected {FORMAT_VERSION}: run phase A again",
             path.display()
         );
     }
 
     let mut buf = Vec::new();
     loop {
-        // Alleen precies na een record mag het bestand ophouden.
+        // The file may only end right after a record.
         if input.fill_buf()?.is_empty() {
             break;
         }
         let mut len = [0u8; 4];
         input
             .read_exact(&mut len)
-            .with_context(|| format!("{} is afgekapt", path.display()))?;
+            .with_context(|| format!("{} is truncated", path.display()))?;
         buf.resize(u32::from_le_bytes(len) as usize, 0);
         input
             .read_exact(&mut buf)
-            .with_context(|| format!("{} is afgekapt", path.display()))?;
+            .with_context(|| format!("{} is truncated", path.display()))?;
         on_record(postcard::from_bytes(&buf)?)?;
     }
     Ok(())

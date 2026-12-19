@@ -2,7 +2,7 @@
 name = "ingest"
 version = "0.1.0"
 edition.workspace = true
-description = "Leest de Discogs-dumps (fase A) en bouwt het netwerk (fase B)"
+description = "Reads the Discogs dumps (phase A) and builds the network (phase B)"
 
 [dependencies]
 graph.workspace = true

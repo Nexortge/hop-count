@@ -1,9 +1,9 @@
-//! Fase B, bouwen: het tussenbestand lezen, de regels toepassen en het
-//! netwerk schrijven.
+//! Phase B, building: read the intermediate file, apply the rules and write
+//! the network.
 //!
-//! Voorlopig is er één regel: een gastartiest op een track ("Featuring") is
-//! verbonden met elke hoofdartiest van die track. De rollentabel, productie,
-//! bandleden en de filters volgen later.
+//! For now there is one rule: a guest artist on a track ("Featuring") is
+//! connected to every main artist of that track. The role table, production,
+//! members and the filters come later.
 
 use std::path::Path;
 
@@ -11,14 +11,14 @@ use graph::{Evidence, Kind, NetworkBuilder};
 
 use crate::raw::{RawRecord, RawRelease, read_raw};
 
-/// Wat fase B gebouwd heeft.
+/// What phase B has built.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct BuildSummary {
     pub artists: usize,
     pub connections: usize,
 }
 
-/// Bouwt het netwerk uit het tussenbestand `raw_path` en bewaart het in `network_path`.
+/// Builds the network from the intermediate file `raw_path` and stores it in `network_path`.
 pub fn build_network(raw_path: &Path, network_path: &Path) -> anyhow::Result<BuildSummary> {
     let mut builder = NetworkBuilder::new();
     read_raw(raw_path, |record| {

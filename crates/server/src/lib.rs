@@ -1,9 +1,9 @@
-//! De lokale webserver: laadt het netwerk, biedt de API aan en serveert de
-//! gebouwde frontend.
+//! The local web server: loads the network, serves the API and the built
+//! frontend.
 //!
-//! API (de vormen volgen het API-contract in de spec):
-//! - `GET /api/artists?q=<naam>` → `[{ id, name, detail }]`
-//! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, visited }` of `{ noPath: true }`
+//! API (the shapes follow the API contract in the spec):
+//! - `GET /api/artists?q=<name>` → `[{ id, name, detail }]`
+//! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, visited }` or `{ noPath: true }`
 
 use std::path::Path;
 use std::sync::Arc;
@@ -18,20 +18,20 @@ use graph::{DiscogsId, Kind, Network};
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
 
-/// Laadt het netwerk uit de build-map van de ingest en maakt de router.
-/// Met `web_dist` serveert de server ook de gebouwde frontend.
+/// Loads the network from the ingest's build directory and creates the router.
+/// With `web_dist`, the server also serves the built frontend.
 pub fn router_from_build_dir(build_dir: &Path, web_dist: Option<&Path>) -> anyhow::Result<Router> {
     let network_path = build_dir.join(graph::NETWORK_FILE);
     let network = Network::load(&network_path).with_context(|| {
         format!(
-            "kan het netwerk niet laden uit {}; draai eerst de ingest",
+            "cannot load the network from {}; run the ingest first",
             network_path.display()
         )
     })?;
     Ok(router(network, web_dist))
 }
 
-/// De router rond een geladen netwerk.
+/// The router around a loaded network.
 pub fn router(network: Network, web_dist: Option<&Path>) -> Router {
     let api = Router::new()
         .route("/api/artists", get(find_artists))
@@ -51,7 +51,7 @@ type Shared = State<Arc<Network>>;
 struct ArtistJson {
     id: DiscogsId,
     name: String,
-    /// Regel om naamgenoten uit elkaar te houden; volgt later.
+    /// Line to tell namesakes apart; comes later.
     detail: String,
 }
 
@@ -75,8 +75,8 @@ struct LinkJson {
     album: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     year: Option<u16>,
-    /// Aantal andere nummers die de twee samen maakten. Nog altijd 0: het
-    /// tellen van unieke nummers komt in een later ticket (05/06).
+    /// Number of other tracks the two made together. Always 0 for now:
+    /// counting unique tracks comes in a later ticket (05/06).
     others: u32,
 }
 
@@ -85,8 +85,8 @@ impl From<graph::Hop<'_>> for LinkJson {
         LinkJson {
             kind: match hop.kind {
                 Kind::Feature => "feature",
-                Kind::Productie => "productie",
-                Kind::Bandlid => "bandlid",
+                Kind::Production => "production",
+                Kind::Member => "member",
             },
             title: hop.evidence.title.clone(),
             credit: hop.evidence.credit.clone(),
@@ -103,7 +103,7 @@ enum PathJson {
     Found {
         artists: Vec<ArtistJson>,
         links: Vec<LinkJson>,
-        /// Artiesten die tijdens het zoeken bekeken zijn; volgt later.
+        /// Artists visited during the search; comes later.
         visited: Vec<String>,
     },
     #[serde(rename_all = "camelCase")]
@@ -138,7 +138,7 @@ struct PathQuery {
 async fn find_path(State(network): Shared, Query(query): Query<PathQuery>) -> Response {
     for id in [query.from, query.to] {
         if network.artist(id).is_none() {
-            return error(StatusCode::NOT_FOUND, format!("artiest {id} bestaat niet"));
+            return error(StatusCode::NOT_FOUND, format!("artist {id} does not exist"));
         }
     }
     let body = match network.path(query.from, query.to) {

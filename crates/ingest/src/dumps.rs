@@ -1,15 +1,15 @@
-//! Vindt de Discogs-dumps in een map.
+//! Finds the Discogs dumps in a directory.
 //!
-//! Discogs noemt de dumps `discogs_<datum>_<soort>.xml.gz`, bijvoorbeeld
-//! `discogs_20261201_releases.xml.gz`. We nemen de nieuwste datum waarvoor
-//! artists, masters en releases alle drie aanwezig zijn.
+//! Discogs names the dumps `discogs_<date>_<kind>.xml.gz`, for example
+//! `discogs_20261201_releases.xml.gz`. We take the latest date for which
+//! artists, masters and releases are all present.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
 
-/// De drie dumps van één maand.
+/// The three dumps of one month.
 #[derive(Debug, Clone)]
 pub struct DumpSet {
     pub date: String,
@@ -19,11 +19,11 @@ pub struct DumpSet {
 }
 
 impl DumpSet {
-    /// Zoekt de nieuwste volledige set dumps in `dir`.
+    /// Finds the latest complete set of dumps in `dir`.
     pub fn find_latest(dir: &Path) -> anyhow::Result<Self> {
         let mut by_date: BTreeMap<String, [Option<PathBuf>; 3]> = BTreeMap::new();
         let entries =
-            std::fs::read_dir(dir).with_context(|| format!("kan {} niet lezen", dir.display()))?;
+            std::fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))?;
         for entry in entries {
             let path = entry?.path();
             let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
@@ -53,7 +53,7 @@ impl DumpSet {
             }
         }
         bail!(
-            "geen volledige set Discogs-dumps (artists, masters, releases) gevonden in {}",
+            "no complete set of Discogs dumps (artists, masters, releases) found in {}",
             dir.display()
         )
     }

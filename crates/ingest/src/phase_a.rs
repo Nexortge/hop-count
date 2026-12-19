@@ -1,5 +1,5 @@
-//! Fase A, lezen: de gezipte dumps als stroom lezen en de ruwe gegevens naar
-//! het tussenbestand schrijven. Er worden hier geen regels toegepast.
+//! Phase A, reading: stream the gzipped dumps and write the raw data to the
+//! intermediate file. No rules are applied here.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -12,7 +12,7 @@ use crate::dumps::DumpSet;
 use crate::raw::{RawArtist, RawCredit, RawMaster, RawRecord, RawRelease, RawTrack, RawWriter};
 use crate::xml::{Element, for_each_record};
 
-/// Delen van een record die we nooit nodig hebben; overslaan scheelt tijd.
+/// Parts of a record we never need; skipping them saves time.
 const SKIP: &[&str] = &[
     "images",
     "videos",
@@ -26,7 +26,7 @@ const SKIP: &[&str] = &[
     "data_quality",
 ];
 
-/// Wat fase A gelezen heeft.
+/// What phase A has read.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ReadSummary {
     pub artists: u64,
@@ -34,7 +34,7 @@ pub struct ReadSummary {
     pub releases: u64,
 }
 
-/// Leest de drie dumps en schrijft het tussenbestand naar `raw_path`.
+/// Reads the three dumps and writes the intermediate file to `raw_path`.
 pub fn read_dumps(dumps: &DumpSet, raw_path: &Path) -> anyhow::Result<ReadSummary> {
     let mut out = RawWriter::create(raw_path)?;
     let mut summary = ReadSummary::default();
@@ -46,7 +46,7 @@ pub fn read_dumps(dumps: &DumpSet, raw_path: &Path) -> anyhow::Result<ReadSummar
         }
         Ok(())
     })
-    .with_context(|| format!("bij het lezen van {}", dumps.artists.display()))?;
+    .with_context(|| format!("while reading {}", dumps.artists.display()))?;
 
     for_each_record(open_gz(&dumps.masters)?, "master", SKIP, |master| {
         if let Some(master) = raw_master(&master) {
@@ -55,7 +55,7 @@ pub fn read_dumps(dumps: &DumpSet, raw_path: &Path) -> anyhow::Result<ReadSummar
         }
         Ok(())
     })
-    .with_context(|| format!("bij het lezen van {}", dumps.masters.display()))?;
+    .with_context(|| format!("while reading {}", dumps.masters.display()))?;
 
     for_each_record(open_gz(&dumps.releases)?, "release", SKIP, |release| {
         if let Some(release) = raw_release(&release) {
@@ -64,14 +64,14 @@ pub fn read_dumps(dumps: &DumpSet, raw_path: &Path) -> anyhow::Result<ReadSummar
         }
         Ok(())
     })
-    .with_context(|| format!("bij het lezen van {}", dumps.releases.display()))?;
+    .with_context(|| format!("while reading {}", dumps.releases.display()))?;
 
     out.finish()?;
     Ok(summary)
 }
 
 fn open_gz(path: &Path) -> anyhow::Result<BufReader<MultiGzDecoder<BufReader<File>>>> {
-    let file = File::open(path).with_context(|| format!("kan {} niet openen", path.display()))?;
+    let file = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     Ok(BufReader::with_capacity(
         1 << 20,
         MultiGzDecoder::new(BufReader::with_capacity(1 << 20, file)),
@@ -127,7 +127,7 @@ fn raw_release(release: &Element) -> Option<RawRelease> {
     })
 }
 
-/// De `<artist>`-credits in de lijst `list` (`artists` of `extraartists`).
+/// The `<artist>` credits in the list `list` (`artists` or `extraartists`).
 fn credits(parent: &Element, list: &str) -> Vec<RawCredit> {
     parent
         .list(list, "artist")
@@ -143,7 +143,7 @@ fn credits(parent: &Element, list: &str) -> Vec<RawCredit> {
         .collect()
 }
 
-/// "2012-10-22", "1999-03-00" of "2012" → 2012.
+/// "2012-10-22", "1999-03-00" or "2012" → 2012.
 fn parse_year(date: &str) -> Option<u16> {
     date.get(..4)?.parse().ok().filter(|&year| year > 0)
 }

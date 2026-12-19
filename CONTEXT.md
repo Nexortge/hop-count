@@ -1,53 +1,53 @@
 # Hop Count
 
-Hop Count vindt de kortste keten van echte samenwerkingen tussen twee muziekartiesten, met bij elke stap hoe ze samenwerkten. De data komt uit Discogs.
+Hop Count finds the shortest chain of real collaborations between two music artists, showing for each step how they worked together. The data comes from Discogs.
 
-## Taal
+## Language
 
-### Het netwerk
+### The network
 
-**Artiest**:
-Eén artiest zoals Discogs die kent: een persoon of een groep. Een groep is zelf ook een artiest. Aliassen horen bij dezelfde artiest.
-_Vermijd_: act, muzikant, node
+**Artist**:
+One artist as Discogs knows them: a person or a group. A group is an artist too. Aliases belong to the same artist.
+_Avoid_: act, musician, node
 
 **Alias**:
-Een andere naam waaronder een artiest muziek uitbracht, zoals Viktor Vaughn voor MF DOOM. Een alias is geen aparte artiest.
-_Vermijd_: pseudoniem, artiestennaam
+Another name under which an artist released music, such as Viktor Vaughn for MF DOOM. An alias is not a separate artist.
+_Avoid_: pseudonym, stage name
 
-**Verbinding**:
-Twee artiesten die echt hebben samengewerkt, "samen in de kamer", van één van de soorten feature, productie of bandlid. Sessiemuzikanten, schrijvers, componisten, mixen, mastering, samples en remixes tellen niet, ook niet als een componist als hoofdartiest op een klassieke plaat staat.
-_Vermijd_: link, edge, relatie, connectie
+**Connection**:
+Two artists who really worked together, "in the room together", of one of the kinds feature, production or member. Session musicians, writers, composers, mixing, mastering, samples and remixes don't count, not even when a composer is the main artist on a classical record.
+_Avoid_: link, edge, relation
 
 **Feature**:
-Twee artiesten staan samen als artiest op hetzelfde nummer. Elke gastartiest is verbonden met de hoofdartiest; gastartiesten onderling alleen als er hooguit drie artiesten op het nummer staan.
-_Vermijd_: gastoptreden, collab
+Two artists are both credited as artist on the same track. Every guest artist is connected to the main artist; guest artists are connected to each other only if the track has at most three artists.
+_Avoid_: guest spot, collab
 
-**Productie**:
-De ene artiest produceerde een nummer of album van de andere. Een executive producer telt niet.
-_Vermijd_: beat, credit
+**Production**:
+One artist produced a track or album by the other. An executive producer doesn't count.
+_Avoid_: beat, credit
 
-**Bandlid**:
-Een persoon zit, of zat, in een groep.
-_Vermijd_: lidmaatschap, member
+**Member**:
+A person is, or was, in a group.
+_Avoid_: membership, band member
 
-### Het resultaat
+### The result
 
-**Pad**:
-De kortste keten van verbindingen tussen een van-artiest en een naar-artiest. Zijn er meerdere even korte, dan is het pad de sterkste: met de meeste samen gemaakte nummers.
-_Vermijd_: route, chain, keten
+**Path**:
+The shortest chain of connections between a from-artist and a to-artist. If there are several equally short ones, the path is the strongest: the one with the most tracks made together.
+_Avoid_: route, chain
 
 **Hop**:
-Eén stap in een pad: precies één verbinding. In de code en de API heet een hop samen met zijn bewijsnummer een `Link` (`links[i]` ligt tussen `artists[i]` en `artists[i+1]`), naar het ontwerp-onderdeel HopLink. Dat is alleen een naam in de code; in tekst blijft het "hop" of "verbinding".
-_Vermijd_: sprong, stap, graad
+One step in a path: exactly one connection. In the code and the API, a hop together with its proof track is called a `Link` (`links[i]` lies between `artists[i]` and `artists[i+1]`), after the design component HopLink. That is only a name in the code; in prose it stays "hop" or "connection".
+_Avoid_: jump, step, degree
 
-**Bewijsnummer**:
-Het nummer dat bij een verbinding getoond wordt als bewijs dat de twee artiesten samenwerkten. Bij een productie op albumniveau is het bewijs het album.
-_Vermijd_: voorbeeldnummer, track
+**Proof track**:
+The track shown with a connection as proof that the two artists worked together. For a production credited at album level, the proof is the album.
+_Avoid_: example track, track
 
-**Onofficiële release**:
-Een release die niet door de artiest of het label is uitgebracht, zoals een bootleg of een leak. Telt niet mee.
-_Vermijd_: bootleg, illegale persing
+**Unofficial release**:
+A release not put out by the artist or the label, such as a bootleg or a leak. Doesn't count.
+_Avoid_: bootleg, illegal pressing
 
-**Naamgenoten**:
-Verschillende artiesten met dezelfde naam, zoals de twee bands die Nirvana heten.
-_Vermijd_: dubbele namen, duplicaten
+**Namesakes**:
+Different artists with the same name, such as the two bands called Nirvana.
+_Avoid_: duplicate names, duplicates

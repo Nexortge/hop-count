@@ -1,4 +1,4 @@
-// De API van de Hop Count-server. De vormen volgen het API-contract in de spec.
+// The Hop Count server API. The shapes follow the API contract in the spec.
 
 export type Artist = {
   id: number
@@ -6,7 +6,7 @@ export type Artist = {
   detail: string
 }
 
-export type LinkType = 'feature' | 'productie' | 'bandlid'
+export type LinkType = 'feature' | 'production' | 'member'
 
 export type Link = {
   type: LinkType
@@ -36,7 +36,7 @@ export async function findPath(from: number, to: number): Promise<PathResponse> 
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url)
   if (!response.ok) {
-    throw new Error(`${url} gaf ${response.status}`)
+    throw new Error(`${url} returned ${response.status}`)
   }
   return response.json()
 }

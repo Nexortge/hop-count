@@ -1,5 +1,5 @@
-//! Hulpmiddelen voor naad 1: de mini-Discogs door de echte ingest halen en
-//! daarna de API van de server bevragen, zonder netwerkpoort.
+//! Helpers for the skeleton test: run the mini-Discogs through the real
+//! ingest, then query the server's API without a network port.
 
 use std::fs::File;
 use std::io::Write;
@@ -15,19 +15,19 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-/// De dumpsoorten die Discogs elke maand publiceert.
+/// The dump kinds Discogs publishes every month.
 const DUMP_KINDS: [&str; 3] = ["artists", "masters", "releases"];
 
-/// Een mini-Discogs die door de volledige ingest (fase A en B) is gegaan,
-/// met de server-API erbovenop.
+/// A mini-Discogs that went through the full ingest (phase A and B), with
+/// the server API on top.
 pub struct Backend {
     _dir: TempDir,
     app: Router,
 }
 
 impl Backend {
-    /// Zipt de mini-Discogs-fixtures zoals de echte dumps, draait de hele
-    /// ingest en laadt het resultaat in de server.
+    /// Gzips the mini-Discogs fixtures like the real dumps, runs the whole
+    /// ingest and loads the result into the server.
     pub fn from_mini_discogs() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let dumps = dir.path().join("dumps");
@@ -40,18 +40,18 @@ impl Backend {
         Backend { _dir: dir, app }
     }
 
-    /// Doet een GET-verzoek op de API en geeft status en JSON terug.
+    /// Sends a GET request to the API and returns the status and JSON.
     pub async fn get(&self, uri: &str) -> (StatusCode, Value) {
         let request = Request::get(uri).body(Body::empty()).unwrap();
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let json = serde_json::from_slice(&bytes)
-            .unwrap_or_else(|_| panic!("geen JSON van {uri}: {bytes:?}"));
+            .unwrap_or_else(|_| panic!("no JSON from {uri}: {bytes:?}"));
         (status, json)
     }
 
-    /// Zoekt een artiest op exacte naam en geeft zijn id terug.
+    /// Looks up an artist by exact name and returns their id.
     pub async fn artist_id(&self, name: &str) -> Value {
         let (status, json) = self.get(&format!("/api/artists?q={}", encode(name))).await;
         assert_eq!(status, StatusCode::OK);
@@ -60,7 +60,7 @@ impl Backend {
             .unwrap()
             .iter()
             .find(|artist| artist["name"] == name)
-            .unwrap_or_else(|| panic!("{name} niet gevonden in {json}"));
+            .unwrap_or_else(|| panic!("{name} not found in {json}"));
         hit["id"].clone()
     }
 }
@@ -80,7 +80,7 @@ fn write_gzipped_dumps(fixtures: &Path, dumps: &Path) {
     }
 }
 
-/// Procent-codering voor een querywaarde: alles behalve letters en cijfers.
+/// Percent-encoding for a query value: everything except letters and digits.
 fn encode(text: &str) -> String {
     text.bytes()
         .map(|byte| {

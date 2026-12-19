@@ -1,4 +1,4 @@
-//! Naad 1: de backend als geheel. Mini-Discogs → ingest → API.
+//! Skeleton: the backend as a whole. Mini-Discogs → ingest → API.
 
 mod common;
 
@@ -7,7 +7,7 @@ use common::Backend;
 use serde_json::json;
 
 #[tokio::test]
-async fn drake_naar_kendrick_is_een_hop_via_een_feature() {
+async fn drake_to_kendrick_is_one_hop_via_a_feature() {
     let backend = Backend::from_mini_discogs();
     let drake = backend.artist_id("Drake").await;
     let kendrick = backend.artist_id("Kendrick Lamar").await;
@@ -31,7 +31,7 @@ async fn drake_naar_kendrick_is_een_hop_via_een_feature() {
 }
 
 #[tokio::test]
-async fn artiesten_zoeken_op_exacte_naam_negeert_hoofdletters() {
+async fn artist_search_by_exact_name_ignores_case() {
     let backend = Backend::from_mini_discogs();
 
     let (status, hits) = backend.get("/api/artists?q=kendrick%20lamar").await;
@@ -43,7 +43,7 @@ async fn artiesten_zoeken_op_exacte_naam_negeert_hoofdletters() {
 }
 
 #[tokio::test]
-async fn een_onbekende_naam_geeft_een_lege_lijst() {
+async fn an_unknown_name_gives_an_empty_list() {
     let backend = Backend::from_mini_discogs();
 
     let (status, hits) = backend.get("/api/artists?q=Mozart").await;

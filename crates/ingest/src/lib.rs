@@ -1,8 +1,8 @@
-//! Ingest: van Discogs-dumps naar het netwerk.
+//! Ingest: from Discogs dumps to the network.
 //!
-//! Twee fasen, zodat een aangepaste regel de dumps niet opnieuw hoeft te lezen:
-//! - fase A ([`read`]) leest de gezipte dumps en schrijft het tussenbestand;
-//! - fase B ([`build`]) leest het tussenbestand en bouwt het netwerk.
+//! Two phases, so that a changed rule doesn't require reading the dumps again:
+//! - phase A ([`read`]) reads the gzipped dumps and writes the intermediate file;
+//! - phase B ([`build`]) reads the intermediate file and builds the network.
 
 mod dumps;
 mod phase_a;
@@ -18,16 +18,16 @@ pub use dumps::DumpSet;
 pub use phase_a::ReadSummary;
 pub use phase_b::BuildSummary;
 
-/// Fase A: leest de nieuwste dumps in `dumps_dir` en schrijft het
-/// tussenbestand in `build_dir`.
+/// Phase A: reads the latest dumps in `dumps_dir` and writes the
+/// intermediate file to `build_dir`.
 pub fn read(dumps_dir: &Path, build_dir: &Path) -> anyhow::Result<ReadSummary> {
     let dumps = DumpSet::find_latest(dumps_dir)?;
     std::fs::create_dir_all(build_dir)
-        .with_context(|| format!("kan {} niet maken", build_dir.display()))?;
+        .with_context(|| format!("cannot create {}", build_dir.display()))?;
     phase_a::read_dumps(&dumps, &build_dir.join(raw::RAW_FILE))
 }
 
-/// Fase B: bouwt het netwerk in `build_dir` uit het tussenbestand daar.
+/// Phase B: builds the network in `build_dir` from the intermediate file there.
 pub fn build(build_dir: &Path) -> anyhow::Result<BuildSummary> {
     phase_b::build_network(
         &build_dir.join(raw::RAW_FILE),
@@ -35,7 +35,7 @@ pub fn build(build_dir: &Path) -> anyhow::Result<BuildSummary> {
     )
 }
 
-/// De hele ingest: fase A en daarna fase B.
+/// The whole ingest: phase A, then phase B.
 pub fn run_all(dumps_dir: &Path, build_dir: &Path) -> anyhow::Result<(ReadSummary, BuildSummary)> {
     let read = read(dumps_dir, build_dir)?;
     let built = build(build_dir)?;

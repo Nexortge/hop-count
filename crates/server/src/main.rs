@@ -1,4 +1,4 @@
-//! `server`: start Hop Count lokaal.
+//! `server`: runs Hop Count locally.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -7,15 +7,15 @@ use std::time::Instant;
 use clap::Parser;
 
 #[derive(Parser)]
-#[command(about = "Start de Hop Count-webserver op deze computer")]
+#[command(about = "Starts the Hop Count web server on this computer")]
 struct Cli {
-    /// Map met het netwerk dat de ingest gebouwd heeft.
+    /// Directory with the network built by the ingest.
     #[arg(long, default_value = "data/build")]
     build: PathBuf,
-    /// Map met de gebouwde frontend.
+    /// Directory with the built frontend.
     #[arg(long, default_value = "web/dist")]
     web: PathBuf,
-    /// Poort op localhost.
+    /// Port on localhost.
     #[arg(long, default_value_t = 3000)]
     port: u16,
 }
@@ -25,18 +25,18 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     if !cli.web.join("index.html").exists() {
         eprintln!(
-            "Let op: geen frontend gevonden in {}; bouw die met `npm run build` in web/",
+            "Note: no frontend found in {}; build it with `npm run build` in web/",
             cli.web.display()
         );
     }
 
     let start = Instant::now();
     let app = server::router_from_build_dir(&cli.build, Some(&cli.web))?;
-    println!("Netwerk geladen in {:.1?}", start.elapsed());
+    println!("Network loaded in {:.1?}", start.elapsed());
 
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, cli.port));
     let listener = tokio::net::TcpListener::bind(address).await?;
-    println!("Hop Count draait op http://{address}");
+    println!("Hop Count is running at http://{address}");
     axum::serve(listener, app).await?;
     Ok(())
 }

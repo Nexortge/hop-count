@@ -1,12 +1,12 @@
-//! Netwerk-kern: het netwerk van artiesten en hun verbindingen.
+//! Network core: the network of artists and their connections.
 //!
-//! De ingest bouwt een [`Network`] met een [`NetworkBuilder`] en bewaart het
-//! met [`Network::save`]; de server laadt het met [`Network::load`] en stelt
-//! er twee vragen aan: [`Network::find_artists`] en [`Network::path`].
+//! The ingest builds a [`Network`] with a [`NetworkBuilder`] and stores it
+//! with [`Network::save`]; the server loads it with [`Network::load`] and asks
+//! it two questions: [`Network::find_artists`] and [`Network::path`].
 //!
-//! Artiesten worden van buiten aangesproken met hun Discogs-id. Van binnen is
-//! het netwerk een CSR-adjacency: platte arrays met per artiest een offset in
-//! de lijst van buren.
+//! From the outside, artists are addressed by their Discogs id. Internally the
+//! network is a CSR adjacency: flat arrays with, per artist, an offset into
+//! the list of neighbors.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
@@ -16,72 +16,72 @@ use std::path::Path as FsPath;
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
-/// Bestandsnaam van het netwerk in de build-map.
+/// File name of the network in the build directory.
 pub const NETWORK_FILE: &str = "network.bin";
 
 const MAGIC: &[u8; 8] = b"HOPNET\0\0";
 const FORMAT_VERSION: u32 = 1;
 
-/// Discogs-id van een artiest.
+/// Discogs id of an artist.
 pub type DiscogsId = u32;
 
-/// Index van een artiest binnen het netwerk.
+/// Index of an artist within the network.
 type ArtistIndex = u32;
 
-/// Het soort verbinding tussen twee artiesten.
+/// The kind of connection between two artists.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Feature,
-    Productie,
-    Bandlid,
+    Production,
+    Member,
 }
 
-/// Het nummer dat een verbinding bewijst.
+/// The track that proves a connection.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct Evidence {
     pub title: String,
-    /// De credit zoals op de plaat, bijvoorbeeld "Featuring".
+    /// The credit as printed on the record, for example "Featuring".
     pub credit: String,
     pub album: Option<String>,
     pub year: Option<u16>,
 }
 
-/// Een artiest zoals het netwerk hem kent.
+/// An artist as the network knows them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Artist<'a> {
     pub id: DiscogsId,
     pub name: &'a str,
 }
 
-/// Eén hop in een pad.
+/// One hop in a path.
 #[derive(Clone, Copy, Debug)]
 pub struct Hop<'a> {
     pub kind: Kind,
-    /// Aantal keer dat de twee artiesten samen gecrediteerd zijn.
+    /// Number of times the two artists were credited together.
     pub weight: u32,
     pub evidence: &'a Evidence,
 }
 
-/// Een pad: `hops[i]` is de verbinding tussen `artists[i]` en `artists[i + 1]`.
+/// A path: `hops[i]` is the connection between `artists[i]` and `artists[i + 1]`.
 #[derive(Clone, Debug)]
 pub struct Path<'a> {
     pub artists: Vec<Artist<'a>>,
     pub hops: Vec<Hop<'a>>,
 }
 
-/// Het ingelezen netwerk, klaar om in te zoeken.
+/// The loaded network, ready to be searched.
 #[derive(Serialize, Deserialize)]
 pub struct Network {
     ids: Vec<DiscogsId>,
     names: Vec<String>,
-    /// Elke verbinding staat twee keer in de platte arrays (a → b en b → a);
-    /// zo'n plek heet een slot. De slots `offsets[a]..offsets[a + 1]` horen bij
-    /// artiest `a`, en `neighbors[slot]` is de artiest aan de andere kant.
+    /// Every connection appears twice in the flat arrays (a → b and b → a);
+    /// each such position is called a slot. The slots `offsets[a]..offsets[a + 1]`
+    /// belong to artist `a`, and `neighbors[slot]` is the artist on the other side.
     offsets: Vec<u32>,
     neighbors: Vec<ArtistIndex>,
     kinds: Vec<Kind>,
     weights: Vec<u32>,
-    /// Per slot een index in `evidence`.
+    /// Per slot, an index into `evidence`.
     slot_evidence: Vec<u32>,
     evidence: Vec<Evidence>,
     #[serde(skip)]
@@ -89,20 +89,20 @@ pub struct Network {
 }
 
 impl Network {
-    /// Laadt een netwerk dat eerder met [`Network::save`] is bewaard.
+    /// Loads a network previously stored with [`Network::save`].
     pub fn load(path: &FsPath) -> anyhow::Result<Self> {
         let mut file = BufReader::new(
-            File::open(path).with_context(|| format!("kan {} niet openen", path.display()))?,
+            File::open(path).with_context(|| format!("cannot open {}", path.display()))?,
         );
         let mut header = [0u8; 12];
         file.read_exact(&mut header)?;
         if &header[..8] != MAGIC {
-            bail!("{} is geen Hop Count-netwerk", path.display());
+            bail!("{} is not a Hop Count network", path.display());
         }
         let version = u32::from_le_bytes(header[8..].try_into()?);
         if version != FORMAT_VERSION {
             bail!(
-                "{} heeft formaatversie {version}, verwacht {FORMAT_VERSION}: draai de ingest opnieuw",
+                "{} has format version {version}, expected {FORMAT_VERSION}: run the ingest again",
                 path.display()
             );
         }
@@ -113,40 +113,39 @@ impl Network {
         Ok(network)
     }
 
-    /// Bewaart het netwerk als compact binair bestand. Er wordt eerst naar een
-    /// tijdelijk bestand geschreven, zodat een afgebroken run nooit een half
-    /// netwerk achterlaat.
+    /// Stores the network as a compact binary file. It is written to a
+    /// temporary file first, so an interrupted run never leaves a half-written
+    /// network behind.
     pub fn save(&self, path: &FsPath) -> anyhow::Result<()> {
         let temp = path.with_extension("tmp");
         let mut file = BufWriter::new(
-            File::create(&temp).with_context(|| format!("kan {} niet maken", temp.display()))?,
+            File::create(&temp).with_context(|| format!("cannot create {}", temp.display()))?,
         );
         file.write_all(MAGIC)?;
         file.write_all(&FORMAT_VERSION.to_le_bytes())?;
         file.write_all(&postcard::to_stdvec(self)?)?;
         file.into_inner()?.sync_all()?;
         std::fs::rename(&temp, path)
-            .with_context(|| format!("kan {} niet maken", path.display()))?;
+            .with_context(|| format!("cannot create {}", path.display()))?;
         Ok(())
     }
 
-    /// Aantal artiesten in het netwerk.
+    /// Number of artists in the network.
     pub fn artist_count(&self) -> usize {
         self.ids.len()
     }
 
-    /// Aantal verbindingen in het netwerk.
+    /// Number of connections in the network.
     pub fn connection_count(&self) -> usize {
         self.neighbors.len() / 2
     }
 
-    /// De artiest met dit Discogs-id, als die in het netwerk staat.
+    /// The artist with this Discogs id, if it is in the network.
     pub fn artist(&self, id: DiscogsId) -> Option<Artist<'_>> {
         self.by_id.get(&id).map(|&artist| self.artist_at(artist))
     }
 
-    /// Zoekt artiesten op naam. Voorlopig alleen de exacte naam, zonder
-    /// onderscheid tussen hoofdletters en kleine letters.
+    /// Finds artists by name. For now only the exact name, ignoring case.
     pub fn find_artists(&self, query: &str) -> Vec<Artist<'_>> {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
@@ -158,13 +157,13 @@ impl Network {
             .collect()
     }
 
-    /// Het kortste pad van `from` naar `to`, of `None` als er geen pad is of
-    /// een van beide artiesten niet in het netwerk staat.
+    /// The shortest path from `from` to `to`, or `None` if there is no path or
+    /// either artist is not in the network.
     pub fn path(&self, from: DiscogsId, to: DiscogsId) -> Option<Path<'_>> {
         let from = *self.by_id.get(&from)?;
         let to = *self.by_id.get(&to)?;
 
-        // Breedte-eerst zoeken; `via[n]` is de verbinding waarlangs n bereikt werd.
+        // Breadth-first search; `via[n]` is the connection through which n was reached.
         let mut via: Vec<Option<usize>> = vec![None; self.ids.len()];
         let mut seen = vec![false; self.ids.len()];
         let mut queue = VecDeque::from([from]);
@@ -186,12 +185,12 @@ impl Network {
             return None;
         }
 
-        // Terugwandelen van `to` naar `from`.
+        // Walk back from `to` to `from`.
         let mut path_artists = vec![to];
         let mut slots = Vec::new();
         let mut artist = to;
         while artist != from {
-            let slot = via[artist as usize].expect("elke bereikte artiest heeft een verbinding");
+            let slot = via[artist as usize].expect("every reached artist has a connection");
             artist = self.owner_of_slot(slot);
             path_artists.push(artist);
             slots.push(slot);
@@ -227,9 +226,9 @@ impl Network {
         self.offsets[artist as usize] as usize..self.offsets[artist as usize + 1] as usize
     }
 
-    /// De artiest bij wie verbinding `slot` begint.
+    /// The artist at whom connection `slot` starts.
     fn owner_of_slot(&self, slot: usize) -> ArtistIndex {
-        // `offsets` is oplopend: de laatste artiest met offset <= slot.
+        // `offsets` is ascending: the last artist with offset <= slot.
         (self
             .offsets
             .partition_point(|&offset| offset as usize <= slot)
@@ -237,7 +236,7 @@ impl Network {
     }
 }
 
-/// Bouwt een [`Network`] op uit artiesten en verbindingen.
+/// Builds a [`Network`] from artists and connections.
 #[derive(Default)]
 pub struct NetworkBuilder {
     ids: Vec<DiscogsId>,
@@ -257,14 +256,14 @@ impl NetworkBuilder {
         Self::default()
     }
 
-    /// Voegt een artiest toe. Bestaat het id al, dan blijft de eerste naam staan.
+    /// Adds an artist. If the id already exists, the first name is kept.
     pub fn add_artist(&mut self, id: DiscogsId, name: &str) {
         self.index_of(id, name);
     }
 
-    /// Verbindt twee artiesten. Elke keer dat dezelfde twee opnieuw verbonden
-    /// worden, telt de verbinding één keer zwaarder; het eerste bewijs blijft.
-    /// Onbekende artiesten worden toegevoegd met `name`.
+    /// Connects two artists. Each time the same two are connected again, the
+    /// connection's weight goes up by one; the first evidence is kept.
+    /// Unknown artists are added with `name`.
     pub fn connect(
         &mut self,
         (a, a_name): (DiscogsId, &str),
@@ -291,7 +290,7 @@ impl NetworkBuilder {
     pub fn build(self) -> Network {
         let artist_count = self.ids.len();
 
-        // Elke verbinding komt twee keer in de adjacency: a → b en b → a.
+        // Every connection goes into the adjacency twice: a → b and b → a.
         let mut degree = vec![0u32; artist_count];
         for &(a, b) in self.connections.keys() {
             degree[a as usize] += 1;
@@ -311,7 +310,7 @@ impl NetworkBuilder {
         let mut evidence = Vec::with_capacity(self.connections.len());
         let mut next = offsets[..artist_count].to_vec();
 
-        // Vaste volgorde, zodat dezelfde invoer hetzelfde bestand geeft.
+        // Fixed order, so the same input produces the same file.
         let mut connections: Vec<_> = self.connections.into_iter().collect();
         connections.sort_unstable_by_key(|(key, _)| *key);
         for ((a, b), connection) in connections {
