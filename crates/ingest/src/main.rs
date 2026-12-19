@@ -1,17 +1,20 @@
 //! `ingest`: reads the Discogs dumps and builds the network.
 
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
+use ingest::{Progress, Stage};
 
 #[derive(Parser)]
 #[command(about = "Reads the Discogs dumps and builds the Hop Count network")]
 struct Cli {
-    /// Directory with the dumps (discogs_<date>_artists/masters/releases.xml.gz).
+    /// Directory with the dumps (discogs_<date>_artists/masters/releases.xml.gz)
+    /// and their checksum file (discogs_<date>_CHECKSUM.txt).
     #[arg(long, default_value = "data", global = true)]
     dumps: PathBuf,
-    /// Directory for the intermediate file and the network.
+    /// Directory for the intermediate file, the role count and the network.
     #[arg(long, default_value = "data/build", global = true)]
     build: PathBuf,
     #[command(subcommand)]
@@ -22,10 +25,13 @@ struct Cli {
 enum Command {
     /// Phase A and phase B in sequence (default).
     All,
-    /// Only phase A: read the dumps into the intermediate file.
+    /// Only phase A: check and read the dumps into the intermediate file.
     Read,
     /// Only phase B: build the network from the intermediate file.
     Build,
+    /// Write a report on the intermediate file (features, composers,
+    /// unofficial releases, aliases, roles) to survey.md.
+    Survey,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -33,24 +39,157 @@ fn main() -> anyhow::Result<()> {
     let command = cli.command.unwrap_or(Command::All);
     if matches!(command, Command::All | Command::Read) {
         let start = Instant::now();
-        let read = ingest::read(&cli.dumps, &cli.build)?;
+        let mut printer = ProgressPrinter::new();
+        let read = ingest::read(&cli.dumps, &cli.build, |progress| printer.show(progress))?;
+        printer.finish();
         println!(
-            "Phase A done in {:.1?}: read {} artists, {} masters, {} releases",
-            start.elapsed(),
+            "Phase A done in {}: read {} artists, {} masters, {} releases; \
+             intermediate file {}",
+            duration(start.elapsed()),
             read.artists,
             read.masters,
-            read.releases
+            read.releases,
+            size(read.raw_bytes),
+        );
+        println!(
+            "Role count: {} and {}",
+            cli.build.join(ingest::TRACK_ROLES_FILE).display(),
+            cli.build.join(ingest::RELEASE_ROLES_FILE).display(),
+        );
+    }
+    if matches!(command, Command::Survey) {
+        let start = Instant::now();
+        let path = ingest::survey(&cli.build)?;
+        println!(
+            "Survey done in {}: {}",
+            duration(start.elapsed()),
+            path.display()
         );
     }
     if matches!(command, Command::All | Command::Build) {
         let start = Instant::now();
         let built = ingest::build(&cli.build)?;
         println!(
-            "Phase B done in {:.1?}: {} artists, {} connections",
-            start.elapsed(),
+            "Phase B done in {}: {} artists, {} connections",
+            duration(start.elapsed()),
             built.artists,
             built.connections
         );
     }
     Ok(())
+}
+
+/// Shows progress on stderr: one line that updates in place on a terminal,
+/// a new line every half minute otherwise (for a log file).
+struct ProgressPrinter {
+    terminal: bool,
+    stage: Option<Stage>,
+    stage_start: Instant,
+    last_shown: Option<Instant>,
+}
+
+impl ProgressPrinter {
+    fn new() -> Self {
+        ProgressPrinter {
+            terminal: std::io::stderr().is_terminal(),
+            stage: None,
+            stage_start: Instant::now(),
+            last_shown: None,
+        }
+    }
+
+    fn show(&mut self, progress: Progress) {
+        let now = Instant::now();
+        let new_stage = self.stage != Some(progress.stage);
+        if new_stage {
+            self.finish();
+            self.stage = Some(progress.stage);
+            self.stage_start = now;
+        }
+        let every = if self.terminal {
+            Duration::from_millis(500)
+        } else {
+            Duration::from_secs(30)
+        };
+        let done = progress.done_bytes >= progress.total_bytes;
+        let due = self.last_shown.is_none_or(|last| now - last >= every);
+        if !(new_stage || done || due) {
+            return;
+        }
+        self.last_shown = Some(now);
+
+        let elapsed = now - self.stage_start;
+        let fraction = progress.done_bytes as f64 / progress.total_bytes.max(1) as f64;
+        let speed = progress.done_bytes as f64 / elapsed.as_secs_f64().max(0.001);
+        let mut line = format!(
+            "{:<9} {:>5.1}%  {} of {}  {}/s",
+            stage_name(progress.stage),
+            fraction * 100.0,
+            size(progress.done_bytes),
+            size(progress.total_bytes),
+            size(speed as u64),
+        );
+        if progress.stage != Stage::Checksum {
+            line.push_str(&format!("  {} records", progress.records));
+        }
+        if fraction > 0.0 && !done && elapsed >= Duration::from_secs(2) {
+            let left = elapsed.as_secs_f64() * (1.0 - fraction) / fraction;
+            line.push_str(&format!(
+                "  ~{} left",
+                duration(Duration::from_secs_f64(left))
+            ));
+        } else if done {
+            line.push_str(&format!("  in {}", duration(elapsed)));
+        }
+
+        let mut err = std::io::stderr();
+        if self.terminal {
+            let _ = write!(err, "\r\x1b[2K{line}");
+        } else {
+            let _ = writeln!(err, "{line}");
+        }
+        let _ = err.flush();
+    }
+
+    /// Ends the line of the current stage.
+    fn finish(&mut self) {
+        if self.terminal && self.stage.is_some() {
+            eprintln!();
+        }
+        self.stage = None;
+        self.last_shown = None;
+    }
+}
+
+fn stage_name(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Checksum => "checksum",
+        Stage::Artists => "artists",
+        Stage::Masters => "masters",
+        Stage::Releases => "releases",
+    }
+}
+
+fn size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1000.0 && unit < UNITS.len() - 1 {
+        value /= 1000.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+fn duration(duration: Duration) -> String {
+    let secs = duration.as_secs();
+    match secs {
+        0..60 => format!("{:.1}s", duration.as_secs_f64()),
+        60..3600 => format!("{}m{:02}s", secs / 60, secs % 60),
+        _ => format!("{}h{:02}m", secs / 3600, secs / 60 % 60),
+    }
 }

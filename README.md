@@ -10,8 +10,9 @@ each step. The data comes from the monthly
 - [Rust](https://www.rust-lang.org/) (cargo)
 - [Node.js](https://nodejs.org/) (npm)
 - The Discogs dumps `discogs_<date>_artists.xml.gz`, `..._masters.xml.gz` and
-  `..._releases.xml.gz` in the `data/` folder. They stay gzipped; the ingest
-  streams them. If several months are present, the newest one is used.
+  `..._releases.xml.gz` in the `data/` folder, plus their checksum file
+  `discogs_<date>_CHECKSUM.txt`. They stay gzipped; the ingest streams them.
+  If several months are present, the newest one is used.
 
 ## Once: build the web page
 
@@ -27,13 +28,23 @@ cargo run --release -p ingest
 
 This runs both phases and writes the result to `data/build/`:
 
-- **phase A** reads the dumps and writes the raw credits to `data/build/raw.bin`
-  (`cargo run --release -p ingest -- read`);
+- **phase A** checks the dumps against the checksum file, reads them and
+  writes the raw credits to `data/build/raw.bin`, plus a count of every role
+  name in `data/build/roles-track.tsv` and `roles-release.tsv`
+  (`cargo run --release -p ingest -- read`). On the December 2026 dumps this
+  takes about 8 minutes and writes a 14 GB `raw.bin`;
 - **phase B** builds the network `data/build/network.bin` from them
   (`cargo run --release -p ingest -- build`). This way you can rebuild the
   network without reading the dumps again.
 
 Pick other folders with `--dumps` and `--build`.
+
+`cargo run --release -p ingest -- survey` writes `data/build/survey.md`: a
+report on `raw.bin` with counts and examples of how Discogs credits features,
+composers on classical releases, unofficial releases and aliases, and the most
+common roles, plus the full count by base role (lower case, without the
+addition in brackets) in `data/build/roles-track-base.tsv` and
+`roles-release-base.tsv`. It takes about a minute and a half.
 
 ## Start the server
 

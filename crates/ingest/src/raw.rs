@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 pub const RAW_FILE: &str = "raw.bin";
 
 const MAGIC: &[u8; 8] = b"HOPRAW\0\0";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum RawRecord {
@@ -32,6 +32,15 @@ pub enum RawRecord {
 pub struct RawArtist {
     pub id: u32,
     pub name: String,
+    pub real_name: Option<String>,
+    /// Other spellings of the same name (Discogs: name variations).
+    pub name_variations: Vec<String>,
+    /// Ids of the artists Discogs lists as aliases of this one.
+    pub aliases: Vec<u32>,
+    /// For a group: ids of its members.
+    pub members: Vec<u32>,
+    /// For a person: ids of the groups they are in.
+    pub groups: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -49,6 +58,9 @@ pub struct RawRelease {
     pub title: String,
     pub year: Option<u16>,
     pub genres: Vec<String>,
+    pub styles: Vec<String>,
+    /// Format names, such as "Vinyl", "CD" or "File".
+    pub format_names: Vec<String>,
     /// Format descriptions, such as "Album" or "Unofficial Release".
     pub format_descriptions: Vec<String>,
     /// Main artists of the release.
@@ -76,6 +88,9 @@ pub struct RawCredit {
     pub anv: Option<String>,
     /// The raw role name, such as "Vocals [Featuring]"; empty for main artists.
     pub role: String,
+    /// For main artists: the word joining them to the next artist, such as
+    /// "&", "Feat." or "Vs.".
+    pub join: Option<String>,
     /// For release-level credits: which tracks they apply to, such as "A1, B2".
     pub tracks: Option<String>,
 }

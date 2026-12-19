@@ -12,3 +12,7 @@ postcard.workspace = true
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
 quick-xml = "0.37"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -12,6 +12,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use http_body_util::BodyExt;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -34,7 +35,7 @@ impl Backend {
         let build = dir.path().join("build");
         write_gzipped_dumps(&fixtures_dir(), &dumps);
 
-        ingest::run_all(&dumps, &build).unwrap();
+        ingest::run_all(&dumps, &build, |_| {}).unwrap();
         let app = server::router_from_build_dir(&build, None).unwrap();
 
         Backend { _dir: dir, app }
@@ -69,15 +70,27 @@ fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/mini-discogs")
 }
 
+/// Writes the gzipped dumps plus their checksum file, as Discogs publishes them.
 fn write_gzipped_dumps(fixtures: &Path, dumps: &Path) {
     std::fs::create_dir_all(dumps).unwrap();
+    let mut checksums = String::new();
     for kind in DUMP_KINDS {
         let xml = std::fs::read(fixtures.join(format!("{kind}.xml"))).unwrap();
-        let out = File::create(dumps.join(format!("discogs_20261201_{kind}.xml.gz"))).unwrap();
-        let mut gz = GzEncoder::new(out, Compression::default());
+        let name = format!("discogs_20261201_{kind}.xml.gz");
+        let mut gz = GzEncoder::new(Vec::new(), Compression::default());
         gz.write_all(&xml).unwrap();
-        gz.finish().unwrap();
+        let gzipped = gz.finish().unwrap();
+        File::create(dumps.join(&name))
+            .unwrap()
+            .write_all(&gzipped)
+            .unwrap();
+        let sum: String = Sha256::digest(&gzipped)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        checksums.push_str(&format!("{sum} {name}\n"));
     }
+    std::fs::write(dumps.join("discogs_20261201_CHECKSUM.txt"), checksums).unwrap();
 }
 
 /// Percent-encoding for a query value: everything except letters and digits.
