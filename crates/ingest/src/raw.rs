@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 pub const RAW_FILE: &str = "raw.bin";
 
 const MAGIC: &[u8; 8] = b"HOPRAW\0\0";
-const FORMAT_VERSION: u32 = 2;
+const FORMAT_VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum RawRecord {

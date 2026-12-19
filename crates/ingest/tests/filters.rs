@@ -385,3 +385,26 @@ fn a_conductor_who_composed_often_but_conducted_more_stays_connected() {
     assert_eq!(summary.classical_composers, 0);
     assert!(network.connection(2, 3).is_some());
 }
+
+#[test]
+fn releases_without_a_master_are_not_versions_of_one_track() {
+    // Discogs gives a release without a master the master id 0. Two such
+    // singles with a track of the same title are two different tracks.
+    let artists = r#"<artists>
+<artist><id>1</id><name>Host</name></artist>
+<artist><id>2</id><name>Guest</name></artist>
+</artists>"#;
+    let single = |id: u32| {
+        format!(
+            r#"<release id="{id}"><artists><artist><id>1</id><name>Host</name></artist></artists><title>Single {id}</title>
+<master_id is_main_release="false">0</master_id>
+<tracklist><track><position>A</position><title>Intro</title>
+<extraartists><artist><id>2</id><name>Guest</name><role>Featuring</role></artist></extraartists></track></tracklist></release>"#
+        )
+    };
+    let releases = format!("<releases>{}{}</releases>", single(100), single(101));
+
+    let (_, network) = build(artists, &releases);
+
+    assert_eq!(network.connection(1, 2).unwrap().weight, 2);
+}

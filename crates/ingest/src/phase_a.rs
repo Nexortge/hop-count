@@ -205,9 +205,11 @@ fn raw_master(master: &Element) -> Option<RawMaster> {
 fn raw_release(release: &Element) -> Option<RawRelease> {
     Some(RawRelease {
         id: release.attr("id")?.parse().ok()?,
+        // A release without a master has master id 0.
         master: release
             .child_text("master_id")
-            .and_then(|id| id.parse().ok()),
+            .and_then(|id| id.parse().ok())
+            .filter(|&master| master != 0),
         title: release.child_text("title").unwrap_or_default().to_owned(),
         year: release.child_text("released").and_then(parse_year),
         genres: texts(release, "genres", "genre"),
