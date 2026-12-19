@@ -35,12 +35,12 @@ async fn an_addition_in_brackets_overrules_the_base_role() {
 }
 
 #[tokio::test]
-async fn an_unknown_role_connects_nobody_and_is_in_the_overview() {
+async fn an_artist_with_only_an_unknown_role_is_left_out_and_the_role_is_in_the_overview() {
     let backend = Backend::from_mini_discogs();
 
-    let path = backend.path("Singer Songwriter", "Theremin Player").await;
-
-    assert_eq!(path["noPath"], true, "{path}");
+    // Without a connection or any music made, the theremin player is left
+    // out of the network altogether.
+    assert!(!backend.finds("Theremin Player").await);
     let overview =
         std::fs::read_to_string(backend.build_dir().join(ingest::UNCLASSIFIED_ROLES_FILE)).unwrap();
     let mut lines = overview.lines();
@@ -122,9 +122,9 @@ async fn an_album_producer_is_connected_with_the_album_as_proof() {
 async fn an_executive_producer_is_not_connected() {
     let backend = Backend::from_mini_discogs();
 
-    let path = backend.path("Album Artist", "Label Boss").await;
-
-    assert_eq!(path["noPath"], true, "{path}");
+    // Without a connection or any music made, Label Boss is left out of
+    // the network altogether.
+    assert!(!backend.finds("Label Boss").await);
 }
 
 #[tokio::test]

@@ -4,8 +4,8 @@
 [roles]
 feature     featuring
 feature     [featuring]
-discard     vocals
-discard     backing vocals
+performing  vocals
+performing  backing vocals
 production  producer
 production  co-producer
 discard     executive-producer

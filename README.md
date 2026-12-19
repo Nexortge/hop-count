@@ -36,14 +36,20 @@ This runs both phases and writes the result to `data/build/`:
 - **phase B** builds the network `data/build/network.bin` from them with
   the rules of the role table (`cargo run --release -p ingest -- build`).
   This way you can rebuild the network without reading the dumps again.
+  On the December 2026 dumps this takes about 4 minutes and some 7 GB of
+  memory; the heavy work is done here, so the server can stay light.
   Phase B also takes the artists from the artists dump: members are
   connected with their group, and aliases of one person (MF DOOM and
   Viktor Vaughn) become one artist. Aliases are merged only when both have
   the same real name in Discogs, or when one is named after the other's real
   name, and never with a group that has a member list.
-  Left out: compilations of Various Artists, unofficial releases (bootlegs,
+  Left out: artists without a connection and without a release they made
+  music on (credited only as a writer, designer, engineer and the like:
+  3.3 million of the 10.2 million artists in the dump), compilations of
+  Various Artists, unofficial releases (bootlegs,
   leaks), placeholder artists (Unknown Artist, No Artist, Traditional,
-  Anonymous: they keep no connections, the real artists next to them do),
+  Anonymous, and Various and Guests where they are credited on a track:
+  they keep no connections, the real artists next to them do),
   and on a classical release a composer who is a main artist there
   but only composed it (Mozart next to the orchestra). Discogs often leaves
   out the "Composed By" credit there, so phase B first counts, per artist,
@@ -63,6 +69,17 @@ This runs both phases and writes the result to `data/build/`:
   (`a` is the lower id), with title, credit, album, year, kind, the aliases
   they were credited under, the number of other tracks, and the master and
   release.
+
+At the end phase B prints a summary: the number of artists, the connections
+per kind, how much memory the network takes in the server, and the size of
+`network.bin` and `proofs.sqlite`. On the December 2026 dumps:
+
+```text
+Phase B done in 4m01s: 6901970 artists, 7052852 connections (2579109 feature, 2065743 production, 2408000 member), plus 1838942 only on tracks with more than three artists (not used for paths)
+In the server's memory: 531.7 MB (152.1 MB connections, 379.6 MB artists and their names)
+data/build/network.bin: 475.8 MB
+data/build/proofs.sqlite: 738.2 MB
+```
 
 Pick other folders with `--dumps` and `--build`, and another role table with
 `--roles`.
@@ -132,7 +149,13 @@ cargo run --release -p server
 
 Then open <http://localhost:3000>. The server loads `data/build/network.bin`
 into memory, looks up the proof tracks of a path in
-`data/build/proofs.sqlite`, and serves the web page from `web/dist/`. See `--help` for other folders or
+`data/build/proofs.sqlite`, and serves the web page from `web/dist/`.
+The network is kept in flat arrays, without an allocation per artist or a
+hash table: artists are numbered in the order of their Discogs id, so one is
+found by id with a binary search. It is read straight from the file, so
+starting takes no more memory than running. On the December 2026 dumps the
+server starts in about 1.5 seconds and takes about 530 MB of memory, 150 MB
+of it for the connections. See `--help` for other folders or
 another port.
 
 Finding an artist (`/api/artists?q=`) looks at every name an artist goes by:
@@ -161,8 +184,8 @@ on the side with the smaller layer. There is no maximum number of hops. Besides
 the path, the answer gives the number of connections the search looked at
 (`checked`, each about once) and the names of up to twelve of the
 best-connected artists it reached (`visited`, each name once), for the search
-animation. On the real network (December dump) a search takes about 1 ms; in
-samples of 150 searches the slowest took 9 to 15 ms.
+animation. On the real network (December dump) a search takes about half a
+millisecond; of 500 searches between random artists the slowest took 6 ms.
 
 ## Development
 

@@ -11,11 +11,14 @@ use crate::roles::{base_role, split_roles};
 /// Discogs' artist id for Various Artists, the main artist of compilations.
 pub const VARIOUS: u32 = 194;
 
+/// Discogs' artist id for Guests: unnamed guest artists.
+pub const GUESTS: u32 = 604461;
+
 /// Discogs' artists that stand in for an unknown or absent artist, or for
 /// no one in particular: Unknown Artist, No Artist, No Artist (2), Unknown,
-/// Traditional and Anonymous. They are credited like artists, but nobody
-/// worked with them.
-pub const PLACEHOLDERS: [u32; 6] = [355, 118760, 487572, 20327, 151641, 967691];
+/// Traditional, Anonymous, and Various and Guests where they are credited
+/// on a track. They are credited like artists, but nobody worked with them.
+pub const PLACEHOLDERS: [u32; 8] = [355, 118760, 487572, 20327, 151641, 967691, VARIOUS, GUESTS];
 
 /// Whether this artist is one of the [`PLACEHOLDERS`], who get no
 /// connections.

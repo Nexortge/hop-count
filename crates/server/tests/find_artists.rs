@@ -62,16 +62,16 @@ async fn namesakes_are_told_apart_by_their_detail_the_best_known_first() {
 }
 
 #[tokio::test]
-async fn a_writer_made_no_release_and_has_a_bare_detail() {
+async fn a_writer_made_no_release_and_is_left_out() {
     let backend = Backend::from_mini_discogs();
 
     // Lone Wolf only wrote a song on Bleach. Discogs often links a writer
     // to the wrong artist of the same name, which would make, say, Drake
-    // active since 1945.
+    // active since 1945. So writing is no release, and an artist without
+    // releases or connections is not in the network.
     let hits = search(&backend, "Lone Wolf").await;
 
-    assert_eq!(names(&hits), ["Lone Wolf"]);
-    assert_eq!(hits[0]["detail"], json!({ "releases": 0 }));
+    assert!(hits.is_empty(), "{hits:?}");
 }
 
 #[tokio::test]

@@ -4,10 +4,24 @@
 mod common;
 
 use common::Dumps;
-use graph::{Kind, Names, Network};
+use graph::{Kind, Network};
 
 const MASTERS: &str = "<masters></masters>";
 const NO_RELEASES: &str = "<releases></releases>";
+
+/// One release by each of `artists`, so they are in the network: an artist
+/// without connections or releases is left out.
+fn one_release_each(artists: &[u32]) -> String {
+    let releases: String = artists
+        .iter()
+        .map(|id| {
+            format!(
+                r#"<release id="{id}"><artists><artist><id>{id}</id><name>Artist</name></artist></artists><title>Solo</title><tracklist><track><position>1</position><title>Solo</title></track></tracklist></release>"#
+            )
+        })
+        .collect();
+    format!("<releases>{releases}</releases>")
+}
 
 fn build(artists: &str, releases: &str) -> (ingest::BuildSummary, Network) {
     let (summary, network, _) = build_in(artists, releases);
@@ -36,7 +50,7 @@ fn an_alias_is_merged_with_the_artist_named_after_its_real_name() {
 <artist><id>2</id><name>Sebastian Ahrenberg (2)</name><aliases><name id="1">Seba</name></aliases></artist>
 </artists>"#;
 
-    let (summary, network) = build(artists, NO_RELEASES);
+    let (summary, network) = build(artists, &one_release_each(&[1, 2]));
 
     assert!(merged(&network, 1, 2));
     assert_eq!(network.artist_count(), 1);
@@ -53,7 +67,7 @@ fn aliases_with_different_real_names_stay_apart() {
 <artist><id>4</id><name>Shy</name><aliases><name id="3">Shy FX</name></aliases></artist>
 </artists>"#;
 
-    let (summary, network) = build(artists, NO_RELEASES);
+    let (summary, network) = build(artists, &one_release_each(&[1, 2, 3, 4]));
 
     assert!(!merged(&network, 1, 2));
     assert!(!merged(&network, 3, 4), "no real name on either side");
@@ -85,7 +99,7 @@ fn a_chain_of_aliases_is_merged_only_along_links_that_qualify() {
 <artist><id>4</id><name>D</name><realname>Someone Else</realname><aliases><name id="3">C</name></aliases></artist>
 </artists>"#;
 
-    let (summary, network) = build(artists, NO_RELEASES);
+    let (summary, network) = build(artists, &one_release_each(&[1, 2, 3, 4]));
 
     assert!(
         merged(&network, 1, 3),
@@ -96,39 +110,34 @@ fn a_chain_of_aliases_is_merged_only_along_links_that_qualify() {
 }
 
 #[test]
-fn the_names_table_has_the_name_with_the_most_releases_the_aliases_and_the_variations() {
+fn an_artist_is_found_by_the_name_with_the_most_releases_the_aliases_and_the_variations() {
     let artists = r#"<artists>
 <artist><id>1</id><name>Jakatta</name><realname>Dave Lee</realname><namevariations><name>Jakata</name></namevariations><aliases><name id="2">Joey Negro</name><name id="3">Akabu</name></aliases></artist>
 <artist><id>2</id><name>Joey Negro</name><realname>Dave Lee</realname><namevariations><name>Joey Negro</name><name>J. Negro</name><name>Jakata</name></namevariations><aliases><name id="1">Jakatta</name><name id="3">Akabu</name></aliases></artist>
 <artist><id>3</id><name>Akabu (3)</name><realname>Dave Lee</realname><aliases><name id="1">Jakatta</name><name id="2">Joey Negro</name></aliases></artist>
-<artist><id>4</id><name>Hans (2)</name><namevariations><name>H.</name></namevariations></artist>
+<artist><id>4</id><name>Hans (2)</name><namevariations><name>Hansi</name></namevariations></artist>
 </artists>"#;
     let releases = r#"<releases>
 <release id="10"><artists><artist><id>2</id><name>Joey Negro</name></artist></artists><title>Make A Move On Me</title><tracklist><track><position>1</position><title>Make A Move On Me</title></track></tracklist></release>
 <release id="11"><artists><artist><id>2</id><name>Joey Negro</name></artist></artists><title>Must Be The Music</title><tracklist><track><position>1</position><title>Must Be The Music</title></track></tracklist></release>
 <release id="12"><artists><artist><id>1</id><name>Jakatta</name></artist></artists><title>American Dream</title><tracklist><track><position>1</position><title>American Dream</title></track></tracklist></release>
+<release id="13"><artists><artist><id>4</id><name>Hans (2)</name></artist></artists><title>Lied</title><tracklist><track><position>1</position><title>Lied</title></track></tracklist></release>
 </releases>"#;
 
     let (_, network) = build(artists, releases);
 
     let artist = network.artist(1).unwrap();
     assert_eq!((artist.id, artist.name), (2, "Joey Negro"));
-    assert_eq!(
-        network.names(3).unwrap(),
-        Names {
-            name: "Joey Negro",
-            aliases: vec!["Jakatta", "Akabu"],
-            variations: vec!["J. Negro", "Jakata"],
-        }
-    );
-    assert_eq!(
-        network.names(4).unwrap(),
-        Names {
-            name: "Hans",
-            aliases: vec![],
-            variations: vec!["H."],
-        }
-    );
+    for name in ["Joey Negro", "Jakatta", "Akabu", "J. Negro", "Jakata"] {
+        let found: Vec<_> = network
+            .find_artists(name)
+            .iter()
+            .map(|artist| (artist.id, artist.name))
+            .collect();
+        assert_eq!(found, [(2, "Joey Negro")], "{name}");
+    }
+    let found = network.find_artists("Hansi");
+    assert_eq!((found[0].id, found[0].name), (4, "Hans"));
 }
 
 #[test]

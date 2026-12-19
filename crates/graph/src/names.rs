@@ -103,6 +103,11 @@ impl NameIndex {
         NameIndex { map, postings }
     }
 
+    /// Memory taken, in bytes.
+    pub fn memory_bytes(&self) -> usize {
+        self.map.as_fst().as_bytes().len() + std::mem::size_of_val(self.postings.as_slice())
+    }
+
     /// The artists with a name like `query`, each with their best match:
     /// every exact name and start of a name, and if those are fewer than
     /// `wanted`, also the names with typos. `typos` makes the automaton for a query

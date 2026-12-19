@@ -7,7 +7,7 @@ Hop Count finds the shortest chain of real collaborations between two music arti
 ### The network
 
 **Artist**:
-One artist as Discogs knows them: a person or a group. A group is an artist too. Aliases belong to the same artist.
+One artist as Discogs knows them: a person or a group. A group is an artist too. Aliases belong to the same artist. Only artists with a connection, or a release they made music on, are in the network: someone Discogs credits only as a writer, designer or engineer is not.
 _Avoid_: act, musician, node
 
 **Alias**:
@@ -53,7 +53,7 @@ A release not put out by the artist or the label, such as a bootleg or a leak. D
 _Avoid_: bootleg, illegal pressing
 
 **Placeholder**:
-An artist Discogs credits in place of an unknown, absent or anonymous one, such as Unknown Artist, No Artist, Traditional or Anonymous. Nobody worked with a placeholder: it makes no connections.
+An artist Discogs credits in place of an unknown, absent or anonymous one, such as Unknown Artist, No Artist, Traditional or Anonymous, and Various or Guests where they are credited on a track. Nobody worked with a placeholder: it makes no connections.
 _Avoid_: dummy artist, unknown
 
 **Namesakes**:

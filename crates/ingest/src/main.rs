@@ -73,13 +73,31 @@ fn main() -> anyhow::Result<()> {
         let start = Instant::now();
         let built = ingest::build(&cli.build, &cli.roles)?;
         println!(
-            "Phase B done in {}: {} artists, {} connections, plus {} only on tracks \
-             with more than three artists (not used for paths)",
+            "Phase B done in {}: {} artists, {} connections \
+             ({} feature, {} production, {} member), \
+             plus {} only on tracks with more than three artists (not used for paths)",
             duration(start.elapsed()),
             built.artists,
             built.connections,
+            built.feature_connections,
+            built.production_connections,
+            built.member_connections,
             built.large_track_connections,
         );
+        println!(
+            "In the server's memory: {} ({} connections, {} artists and their names)",
+            size(built.memory.total() as u64),
+            size(built.memory.connections as u64),
+            size(built.memory.artists as u64),
+        );
+        for file in [graph::NETWORK_FILE, graph::PROOFS_FILE] {
+            let path = cli.build.join(file);
+            println!(
+                "{}: {}",
+                path.display(),
+                size(std::fs::metadata(&path)?.len())
+            );
+        }
         println!(
             "Not in the role table {}: {} roles in {}, {} joins in {}",
             cli.roles.display(),

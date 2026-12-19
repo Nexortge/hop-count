@@ -101,6 +101,16 @@ impl Backend {
         hit["id"].clone()
     }
 
+    /// Whether an artist with exactly this name is found.
+    pub async fn finds(&self, name: &str) -> bool {
+        let (status, json) = self.get(&format!("/api/artists?q={}", encode(name))).await;
+        assert_eq!(status, StatusCode::OK);
+        json.as_array()
+            .unwrap()
+            .iter()
+            .any(|artist| artist["name"] == name)
+    }
+
     /// The path between two artists, looked up by exact name: the API's
     /// answer, with status 200.
     pub async fn path(&self, from: &str, to: &str) -> Value {

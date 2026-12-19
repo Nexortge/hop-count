@@ -91,6 +91,36 @@ fn a_placeholder_artist_is_connected_with_nobody() {
 }
 
 #[test]
+fn various_and_guests_on_a_track_are_placeholders_too() {
+    // On a release by a real artist, Discogs sometimes credits Various (194)
+    // as the artist of a track, or Guests (604461) for unnamed guests. Both
+    // would become hubs that connect everyone.
+    let artists = r#"<artists>
+<artist><id>194</id><name>Various</name></artist>
+<artist><id>604461</id><name>Guests</name></artist>
+<artist><id>1</id><name>Singer</name></artist>
+<artist><id>2</id><name>Rapper</name></artist>
+</artists>"#;
+    let releases = r#"<releases>
+<release id="100"><artists><artist><id>1</id><name>Singer</name></artist></artists><title>Live</title>
+<tracklist>
+<track><position>1</position><title>Medley</title><artists><artist><id>194</id><name>Various</name></artist></artists></track>
+<track><position>2</position><title>Jam</title><extraartists><artist><id>604461</id><name>Guests</name><role>Featuring</role></artist></extraartists></track>
+</tracklist></release>
+<release id="101"><artists><artist><id>2</id><name>Rapper</name></artist></artists><title>Mixtape</title>
+<tracklist><track><position>1</position><title>Medley</title><artists><artist><id>194</id><name>Various</name></artist></artists></track>
+<track><position>2</position><title>Cypher</title><extraartists><artist><id>604461</id><name>Guests</name><role>Featuring</role></artist></extraartists></track>
+</tracklist></release>
+</releases>"#;
+
+    let (_, network) = build(artists, releases);
+
+    assert!(network.artist(194).is_none());
+    assert!(network.artist(604461).is_none());
+    assert!(network.search(1, 2).unwrap().path.is_none());
+}
+
+#[test]
 fn a_placeholder_artist_cannot_be_found() {
     // Nobody worked with Traditional, so finding them leads nowhere.
     let artists = r#"<artists>

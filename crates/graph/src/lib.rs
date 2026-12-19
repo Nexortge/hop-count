@@ -11,7 +11,9 @@
 //!
 //! From the outside, artists are addressed by their Discogs id. Internally the
 //! network is a CSR adjacency: flat arrays with, per artist, an offset into
-//! the list of neighbors.
+//! the list of neighbors. Everything is kept in flat arrays, with no
+//! allocation per artist, so the network of millions of artists stays small
+//! in memory (see [`Network::memory`]).
 
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
@@ -33,7 +35,7 @@ pub use proofs::{PROOFS_FILE, Proof, Proofs};
 pub const NETWORK_FILE: &str = "network.bin";
 
 const MAGIC: &[u8; 8] = b"HOPNET\0\0";
-const FORMAT_VERSION: u32 = 5;
+const FORMAT_VERSION: u32 = 6;
 
 /// Discogs id of an artist.
 pub type DiscogsId = u32;
@@ -146,14 +148,6 @@ pub struct ArtistNames {
     pub variations: Vec<String>,
 }
 
-/// The names of an artist in the network, as [`Network::names`] gives them.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Names<'a> {
-    pub name: &'a str,
-    pub aliases: Vec<&'a str>,
-    pub variations: Vec<&'a str>,
-}
-
 /// An artist as the network knows them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Artist<'a> {
@@ -216,22 +210,38 @@ pub struct Detail<'a> {
     pub partner: Option<Artist<'a>>,
 }
 
+/// How much memory a loaded [`Network`] takes, in bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Memory {
+    /// The connections, for finding paths.
+    pub connections: usize,
+    /// The artists: ids, names shown, the names to find them by, and the
+    /// releases for the detail line.
+    pub artists: usize,
+}
+
+impl Memory {
+    pub fn total(self) -> usize {
+        self.connections + self.artists
+    }
+}
+
 /// The loaded network, ready to be searched.
+///
+/// Only artists with a connection or a release they made music on are in
+/// it: the others (credited only as a writer, designer or engineer) can
+/// never be on a path, and would only crowd the namesakes.
 #[derive(Serialize, Deserialize)]
 pub struct Network {
-    /// Per artist, the Discogs id and the name shown.
+    /// Per artist, the Discogs id, ascending: the artist with an id is
+    /// found by a binary search.
     ids: Vec<DiscogsId>,
-    names: Vec<String>,
-    /// Per artist, the names of the merged aliases:
-    /// `aliases[alias_offsets[a]..alias_offsets[a + 1]]`.
-    alias_offsets: Vec<u32>,
-    aliases: Vec<String>,
-    /// The same for the name variations.
-    variation_offsets: Vec<u32>,
-    variations: Vec<String>,
-    /// Discogs ids of merged aliases and the artist they lead to.
+    /// Per artist, the name shown.
+    names: Strings,
+    /// Discogs ids of merged aliases, ascending, and the artist they lead to.
     alias_ids: Vec<(DiscogsId, ArtistIndex)>,
-    /// Every name of every artist, to find them by.
+    /// Every name of every artist (shown, aliases, variations), to find
+    /// them by.
     name_index: NameIndex,
     /// Per artist, the releases they made music on.
     releases: Vec<Releases>,
@@ -240,12 +250,10 @@ pub struct Network {
     /// belong to artist `a`, and `neighbors[slot]` is the artist on the other side.
     offsets: Vec<u32>,
     neighbors: Vec<ArtistIndex>,
-    kinds: Vec<Kind>,
-    weights: Vec<u32>,
-    /// Per slot: see [`Hop::large_tracks_only`].
-    large_tracks_only: Vec<bool>,
-    #[serde(skip)]
-    by_id: HashMap<DiscogsId, ArtistIndex>,
+    /// Per slot, [`Hop::weight`], at most `u16::MAX`.
+    weights: Vec<u16>,
+    /// Per slot, [`Hop::kind`] and [`Hop::large_tracks_only`].
+    kinds: Vec<SlotKind>,
     #[serde(skip)]
     typos: TypoAutomata,
 }
@@ -268,11 +276,47 @@ impl Network {
                 path.display()
             );
         }
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        let mut network: Network = postcard::from_bytes(&bytes)?;
-        network.by_id = index_by_id(HashMap::new(), &network.ids, &network.alias_ids);
+        // Straight from the file, without holding all of it in memory
+        // first: the network holds no strings to borrow, so the scratch
+        // space can stay small.
+        let mut scratch = [0u8; 1024];
+        let (network, _): (Network, _) = postcard::from_io((file, &mut scratch[..]))?;
+        network
+            .validate()
+            .with_context(|| format!("{} is damaged: run the ingest again", path.display()))?;
         Ok(network)
+    }
+
+    /// Whether the arrays fit together, so that no lookup can go out of
+    /// bounds on a damaged file.
+    fn validate(&self) -> anyhow::Result<()> {
+        let artists = self.ids.len();
+        let slots = self.neighbors.len();
+        if self.releases.len() != artists || self.offsets.len() != artists + 1 {
+            bail!("per artist arrays of different lengths");
+        }
+        if self.weights.len() != slots || self.kinds.len() != slots {
+            bail!("per slot arrays of different lengths");
+        }
+        if self.offsets.first() != Some(&0)
+            || self.offsets.last() != Some(&(slots as u32))
+            || !self.offsets.is_sorted()
+        {
+            bail!("offsets out of order");
+        }
+        let in_network = |artist: &ArtistIndex| (*artist as usize) < artists;
+        if !self.neighbors.iter().all(in_network)
+            || !self
+                .alias_ids
+                .iter()
+                .map(|(_, artist)| artist)
+                .all(in_network)
+            || !self.kinds.iter().all(|slot| slot.is_valid())
+        {
+            bail!("an artist or kind out of range");
+        }
+        self.names.validate(artists)?;
+        Ok(())
     }
 
     /// Stores the network as a compact binary file. It is written to a
@@ -302,17 +346,45 @@ impl Network {
         self.neighbors.len() / 2 - self.large_track_connection_count()
     }
 
+    /// Number of connections of this kind a path can use.
+    pub fn connection_count_of(&self, kind: Kind) -> usize {
+        self.count_connections(|slot| slot.kind() == kind && !slot.large_tracks_only())
+    }
+
     /// Number of connections only on tracks with more than three artists,
     /// which a path doesn't use.
     pub fn large_track_connection_count(&self) -> usize {
-        self.large_tracks_only.iter().filter(|&&flag| flag).count() / 2
+        self.count_connections(SlotKind::large_tracks_only)
+    }
+
+    /// Number of connections for which `counts` holds; each has two slots.
+    fn count_connections(&self, counts: impl Fn(SlotKind) -> bool) -> usize {
+        self.kinds.iter().filter(|&&slot| counts(slot)).count() / 2
+    }
+
+    /// How much memory the network takes.
+    pub fn memory(&self) -> Memory {
+        fn bytes<T>(items: &[T]) -> usize {
+            std::mem::size_of_val(items)
+        }
+        Memory {
+            connections: bytes(&self.offsets)
+                + bytes(&self.neighbors)
+                + bytes(&self.weights)
+                + bytes(&self.kinds),
+            artists: bytes(&self.ids)
+                + self.names.memory_bytes()
+                + bytes(&self.alias_ids)
+                + self.name_index.memory_bytes()
+                + bytes(&self.releases),
+        }
     }
 
     /// The connection between two artists, if there is one, including one
     /// that a path doesn't use.
     pub fn connection(&self, a: DiscogsId, b: DiscogsId) -> Option<Hop> {
-        let a = *self.by_id.get(&a)?;
-        let b = *self.by_id.get(&b)?;
+        let a = self.index_of(a)?;
+        let b = self.index_of(b)?;
         self.slots_of(a)
             .find(|&slot| self.neighbors[slot] == b)
             .map(|slot| self.hop_at(slot))
@@ -321,22 +393,7 @@ impl Network {
     /// The artist with this Discogs id, if it is in the network. The id of
     /// a merged alias gives the artist it was merged into.
     pub fn artist(&self, id: DiscogsId) -> Option<Artist<'_>> {
-        self.by_id.get(&id).map(|&artist| self.artist_at(artist))
-    }
-
-    /// All names of the artist with this Discogs id (or the id of a merged
-    /// alias).
-    pub fn names(&self, id: DiscogsId) -> Option<Names<'_>> {
-        let artist = *self.by_id.get(&id)? as usize;
-        Some(Names {
-            name: &self.names[artist],
-            aliases: self.aliases_of(artist).iter().map(String::as_str).collect(),
-            variations: self
-                .variations_of(artist)
-                .iter()
-                .map(String::as_str)
-                .collect(),
-        })
+        self.index_of(id).map(|artist| self.artist_at(artist))
     }
 
     /// Finds up to [`FOUND_ARTISTS`] artists by name: the name shown, an
@@ -378,12 +435,12 @@ impl Network {
     /// What tells the artist with this Discogs id (or that of a merged
     /// alias) apart from namesakes.
     pub fn detail(&self, id: DiscogsId) -> Option<Detail<'_>> {
-        let artist = *self.by_id.get(&id)?;
+        let artist = self.index_of(id)?;
         let at = artist as usize;
         // The most tracks together; of equally many, the best known.
         let partner = self
             .slots_of(artist)
-            .filter(|&slot| !self.large_tracks_only[slot])
+            .filter(|&slot| !self.kinds[slot].large_tracks_only())
             .max_by_key(|&slot| {
                 let other = self.neighbors[slot] as usize;
                 (
@@ -410,8 +467,8 @@ impl Network {
     /// layer at a time, always on the side with the smaller layer, until
     /// the two meet.
     pub fn search(&self, from: DiscogsId, to: DiscogsId) -> Option<Search<'_>> {
-        let from = *self.by_id.get(&from)?;
-        let to = *self.by_id.get(&to)?;
+        let from = self.index_of(from)?;
+        let to = self.index_of(to)?;
         let mut sides = [Side::new(from), Side::new(to)];
         let mut trace = Trace::new(from, to);
 
@@ -469,7 +526,7 @@ impl Network {
         for &artist in &side.layer {
             let strength = side.reached[&artist].strength;
             for slot in self.slots_of(artist) {
-                if self.large_tracks_only[slot] {
+                if self.kinds[slot].large_tracks_only() {
                     continue;
                 }
                 let next = self.neighbors[slot];
@@ -507,28 +564,24 @@ impl Network {
         side.layer = next_layer;
     }
 
-    fn aliases_of(&self, artist: usize) -> &[String] {
-        &self.aliases[self.alias_offsets[artist] as usize..self.alias_offsets[artist + 1] as usize]
-    }
-
-    fn variations_of(&self, artist: usize) -> &[String] {
-        &self.variations
-            [self.variation_offsets[artist] as usize..self.variation_offsets[artist + 1] as usize]
+    /// The artist with this Discogs id, or that of an alias merged into them.
+    fn index_of(&self, id: DiscogsId) -> Option<ArtistIndex> {
+        index_of(&self.ids, &self.alias_ids, id)
     }
 
     fn artist_at(&self, artist: ArtistIndex) -> Artist<'_> {
         Artist {
             id: self.ids[artist as usize],
-            name: &self.names[artist as usize],
+            name: self.names.get(artist as usize),
         }
     }
 
     /// The connection at `slot`.
     fn hop_at(&self, slot: usize) -> Hop {
         Hop {
-            kind: self.kinds[slot],
-            weight: self.weights[slot],
-            large_tracks_only: self.large_tracks_only[slot],
+            kind: self.kinds[slot].kind(),
+            weight: u32::from(self.weights[slot]),
+            large_tracks_only: self.kinds[slot].large_tracks_only(),
         }
     }
 
@@ -874,48 +927,74 @@ impl NetworkBuilder {
     }
 
     /// The network, and the proof track of every connection, for
-    /// [`Proofs::write`].
+    /// [`Proofs::write`]. Artists without a connection and without a
+    /// release they made music on are left out.
     pub fn build(self) -> (Network, Vec<Proof>) {
-        let artist_count = self.ids.len();
+        // Who stays, in the order of their Discogs id.
+        let mut connected = vec![false; self.ids.len()];
+        for &(a, b) in self.connections.keys() {
+            connected[a as usize] = true;
+            connected[b as usize] = true;
+        }
+        let mut kept: Vec<ArtistIndex> = (0..self.ids.len() as ArtistIndex)
+            .filter(|&a| connected[a as usize] || self.releases[a as usize].count > 0)
+            .collect();
+        kept.sort_unstable_by_key(|&a| self.ids[a as usize]);
+        let mut new_index = vec![LEFT_OUT; self.ids.len()];
+        for (new, &old) in kept.iter().enumerate() {
+            new_index[old as usize] = new as ArtistIndex;
+        }
+        let renumber =
+            |old: ArtistIndex| Some(new_index[old as usize]).filter(|&new| new != LEFT_OUT);
+
+        let artist_count = kept.len();
+        let ids: Vec<DiscogsId> = kept.iter().map(|&a| self.ids[a as usize]).collect();
+        let releases = kept.iter().map(|&a| self.releases[a as usize]).collect();
+        let mut names = Strings::default();
+        for &a in &kept {
+            names.push(&self.names[a as usize]);
+        }
+        let mut alias_ids: Vec<(DiscogsId, ArtistIndex)> = self
+            .alias_ids
+            .into_iter()
+            .filter_map(|(id, artist)| Some((id, renumber(artist)?)))
+            .collect();
+        alias_ids.sort_unstable();
+        alias_ids.dedup_by_key(|(id, _)| *id);
 
         // Every connection goes into the adjacency twice: a → b and b → a.
-        let mut degree = vec![0u32; artist_count];
-        for &(a, b) in self.connections.keys() {
-            degree[a as usize] += 1;
-            degree[b as usize] += 1;
+        // Fixed order, so the same input produces the same file.
+        let mut connections: Vec<_> = self
+            .connections
+            .into_iter()
+            .map(|((a, b), connection)| {
+                let (a, b) = (new_index[a as usize], new_index[b as usize]);
+                ((a.min(b), a.max(b)), connection)
+            })
+            .collect();
+        connections.sort_unstable_by_key(|(key, _)| *key);
+        let mut offsets = vec![0u32; artist_count + 1];
+        for &((a, b), _) in &connections {
+            offsets[a as usize + 1] += 1;
+            offsets[b as usize + 1] += 1;
         }
-        let mut offsets = Vec::with_capacity(artist_count + 1);
-        offsets.push(0u32);
-        for d in &degree {
-            offsets.push(offsets.last().unwrap() + d);
+        for artist in 0..artist_count {
+            offsets[artist + 1] += offsets[artist];
         }
-
-        let slot_count = *offsets.last().unwrap() as usize;
+        let slot_count = offsets[artist_count] as usize;
         let mut neighbors = vec![0; slot_count];
-        let mut kinds = vec![Kind::Feature; slot_count];
+        let mut kinds = vec![SlotKind::new(Kind::Feature, false); slot_count];
         let mut weights = vec![0; slot_count];
-        let mut large_tracks_only = vec![false; slot_count];
         let mut next = offsets[..artist_count].to_vec();
 
-        let mut alias_ids = self.alias_ids;
-        alias_ids.sort_unstable();
-        alias_ids.dedup();
-        // Every key an artist was added under is their own id or an alias
-        // id, so the builder's index can be reused.
-        let by_id = index_by_id(self.by_id, &self.ids, &alias_ids);
-
-        // Fixed order, so the same input produces the same file.
-        let mut connections: Vec<_> = self.connections.into_iter().collect();
-        connections.sort_unstable_by_key(|(key, _)| *key);
         let mut proofs = Vec::with_capacity(connections.len());
         for ((a, b), connection) in connections {
             for (from, to) in [(a, b), (b, a)] {
                 let slot = next[from as usize] as usize;
                 next[from as usize] += 1;
                 neighbors[slot] = to;
-                kinds[slot] = connection.kind;
-                weights[slot] = connection.weight;
-                large_tracks_only[slot] = connection.large_tracks_only;
+                kinds[slot] = SlotKind::new(connection.kind, connection.large_tracks_only);
+                weights[slot] = connection.weight.min(u32::from(u16::MAX)) as u16;
             }
             // The alias an artist was credited under, if not the name shown.
             let credited_as = |artist: ArtistIndex| {
@@ -924,14 +1003,14 @@ impl NetworkBuilder {
                     .credited_as
                     .iter()
                     .find(|alias| {
-                        by_id.get(&alias.id) == Some(&artist)
-                            && alias.name != self.names[artist as usize]
+                        index_of(&ids, &alias_ids, alias.id) == Some(artist)
+                            && alias.name != names.get(artist as usize)
                     })
                     .map(|alias| alias.name.clone())
             };
             proofs.push(Proof {
-                from: self.ids[a as usize],
-                to: self.ids[b as usize],
+                from: ids[a as usize],
+                to: ids[b as usize],
                 kind: connection.kind,
                 others: connection.others(),
                 from_as: credited_as(a),
@@ -945,41 +1024,27 @@ impl NetworkBuilder {
             });
         }
 
-        let name_index = NameIndex::build(
-            self.names
-                .iter()
-                .enumerate()
-                .map(|(artist, name)| (artist as ArtistIndex, NameKind::Name, name.as_str()))
-                .chain(
-                    self.aliases
-                        .iter()
-                        .map(|(artist, name)| (*artist, NameKind::Name, name.as_str())),
-                )
-                .chain(
-                    self.variations
-                        .iter()
-                        .map(|(artist, name)| (*artist, NameKind::Variation, name.as_str())),
-                ),
-        );
-        let (alias_offsets, aliases) = flatten(artist_count, self.aliases);
-        let (variation_offsets, variations) = flatten(artist_count, self.variations);
+        let shown = (0..artist_count)
+            .map(|artist| (artist as ArtistIndex, NameKind::Name, names.get(artist)));
+        let aliases = self
+            .aliases
+            .iter()
+            .filter_map(|(artist, name)| Some((renumber(*artist)?, NameKind::Name, name.as_str())));
+        let variations = self.variations.iter().filter_map(|(artist, name)| {
+            Some((renumber(*artist)?, NameKind::Variation, name.as_str()))
+        });
+        let name_index = NameIndex::build(shown.chain(aliases).chain(variations));
         let network = Network {
-            by_id,
             typos: TypoAutomata::default(),
             name_index,
-            releases: self.releases,
-            ids: self.ids,
-            names: self.names,
-            alias_offsets,
-            aliases,
-            variation_offsets,
-            variations,
+            releases,
+            ids,
+            names,
             alias_ids,
             offsets,
             neighbors,
             kinds,
             weights,
-            large_tracks_only,
         };
         (network, proofs)
     }
@@ -997,34 +1062,98 @@ impl NetworkBuilder {
     }
 }
 
-/// Names per artist as one flat list with offsets: the names of artist `a`
-/// are `flat[offsets[a]..offsets[a + 1]]`, in the order they were given.
-fn flatten(artist_count: usize, mut names: Vec<(ArtistIndex, String)>) -> (Vec<u32>, Vec<String>) {
-    names.sort_by_key(|&(artist, _)| artist);
-    let mut offsets = vec![0u32; artist_count + 1];
-    for &(artist, _) in &names {
-        offsets[artist as usize + 1] += 1;
-    }
-    for artist in 0..artist_count {
-        offsets[artist + 1] += offsets[artist];
-    }
-    (offsets, names.into_iter().map(|(_, name)| name).collect())
-}
+/// The index of an artist left out of the network, in [`NetworkBuilder::build`].
+const LEFT_OUT: ArtistIndex = ArtistIndex::MAX;
 
-/// Every Discogs id that leads to an artist: their own, and those of the
-/// aliases merged into them. Added to `by_id`.
-fn index_by_id(
-    mut by_id: HashMap<DiscogsId, ArtistIndex>,
+/// The artist with Discogs id `id`: `ids` is ascending, and so is
+/// `alias_ids`, the ids of merged aliases with the artist they lead to.
+fn index_of(
     ids: &[DiscogsId],
     alias_ids: &[(DiscogsId, ArtistIndex)],
-) -> HashMap<DiscogsId, ArtistIndex> {
-    by_id.extend(alias_ids.iter().copied());
-    by_id.extend(
-        ids.iter()
-            .enumerate()
-            .map(|(artist, &id)| (id, artist as ArtistIndex)),
-    );
-    by_id
+    id: DiscogsId,
+) -> Option<ArtistIndex> {
+    if let Ok(artist) = ids.binary_search(&id) {
+        return Some(artist as ArtistIndex);
+    }
+    let alias = alias_ids
+        .binary_search_by_key(&id, |&(alias, _)| alias)
+        .ok()?;
+    Some(alias_ids[alias].1)
+}
+
+/// Many strings as one text, without an allocation per string: string `i`
+/// is `text[ends[i - 1]..ends[i]]`. The text is UTF-8, kept as bytes so it
+/// loads without a buffer the size of all of it.
+#[derive(Serialize, Deserialize, Default)]
+struct Strings {
+    text: Vec<u8>,
+    ends: Vec<u32>,
+}
+
+impl Strings {
+    fn push(&mut self, string: &str) {
+        self.text.extend_from_slice(string.as_bytes());
+        self.ends
+            .push(u32::try_from(self.text.len()).expect("the names fit in 4 GB"));
+    }
+
+    fn get(&self, i: usize) -> &str {
+        let start = if i == 0 { 0 } else { self.ends[i - 1] as usize };
+        std::str::from_utf8(&self.text[start..self.ends[i] as usize]).expect("checked when loaded")
+    }
+
+    /// Whether there are `count` strings, each UTF-8, as [`Strings::get`]
+    /// expects.
+    fn validate(&self, count: usize) -> anyhow::Result<()> {
+        if self.ends.len() != count {
+            bail!("{} names for {count} artists", self.ends.len());
+        }
+        let mut start = 0;
+        for &end in &self.ends {
+            let string = self
+                .text
+                .get(start..end as usize)
+                .context("a name is cut off")?;
+            std::str::from_utf8(string).context("a name is not UTF-8")?;
+            start = end as usize;
+        }
+        Ok(())
+    }
+
+    /// Memory taken, in bytes.
+    fn memory_bytes(&self) -> usize {
+        self.text.len() + std::mem::size_of_val(self.ends.as_slice())
+    }
+}
+
+/// The kind of a connection and whether it is only on large tracks, in one
+/// byte per slot.
+#[derive(Serialize, Deserialize, Clone, Copy)]
+struct SlotKind(u8);
+
+impl SlotKind {
+    const LARGE_TRACKS_ONLY: u8 = 0b100;
+
+    fn new(kind: Kind, large_tracks_only: bool) -> SlotKind {
+        let flag = if large_tracks_only {
+            Self::LARGE_TRACKS_ONLY
+        } else {
+            0
+        };
+        SlotKind(kind as u8 | flag)
+    }
+
+    fn is_valid(self) -> bool {
+        usize::from(self.0 & !Self::LARGE_TRACKS_ONLY) < Kind::ALL.len()
+    }
+
+    fn kind(self) -> Kind {
+        Kind::ALL[usize::from(self.0 & !Self::LARGE_TRACKS_ONLY)]
+    }
+
+    fn large_tracks_only(self) -> bool {
+        self.0 & Self::LARGE_TRACKS_ONLY != 0
+    }
 }
 
 #[cfg(test)]

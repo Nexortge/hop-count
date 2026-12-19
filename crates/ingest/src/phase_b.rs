@@ -17,7 +17,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
-use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, PROOFS_FILE, Proofs, TrackId};
+use graph::{
+    CreditedAs, DiscogsId, Evidence, Kind, Memory, NetworkBuilder, PROOFS_FILE, Proofs, TrackId,
+};
 
 use crate::artists::{AliasClusters, ArtistsDump, display_name};
 use crate::composers::{CLASSICAL_COMPOSERS_FILE, ComposerCount, Composers};
@@ -37,8 +39,11 @@ pub const UNCLASSIFIED_JOINS_FILE: &str = "unclassified-joins.tsv";
 #[derive(Debug, Default, Clone, Copy)]
 pub struct BuildSummary {
     pub artists: usize,
-    /// Connections a path can use.
+    /// Connections a path can use, and of those, how many of each kind.
     pub connections: usize,
+    pub feature_connections: usize,
+    pub production_connections: usize,
+    pub member_connections: usize,
     /// Connections only on tracks with more than three artists, kept with a
     /// flag but not used for paths.
     pub large_track_connections: usize,
@@ -59,6 +64,8 @@ pub struct BuildSummary {
     /// Artists that count as a composer on every classical release, also
     /// where they are not credited "Composed By".
     pub classical_composers: usize,
+    /// How much memory the network takes once the server loads it.
+    pub memory: Memory,
 }
 
 /// Builds the network from the intermediate file in `build_dir` with the
@@ -130,6 +137,9 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
     Ok(BuildSummary {
         artists: network.artist_count(),
         connections: network.connection_count(),
+        feature_connections: network.connection_count_of(Kind::Feature),
+        production_connections: network.connection_count_of(Kind::Production),
+        member_connections: network.connection_count_of(Kind::Member),
         large_track_connections: network.large_track_connection_count(),
         unclassified_roles: rules.unclassified_roles.len(),
         unclassified_joins: rules.unclassified_joins.len(),
@@ -138,6 +148,7 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
         releases_left_out,
         composers_left_out: rules.composers_left_out,
         classical_composers: composers.len(),
+        memory: network.memory(),
     })
 }
 

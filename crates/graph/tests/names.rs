@@ -215,7 +215,14 @@ fn the_detail_counts_releases_and_the_years_active() {
     for year in [Some(2007), Some(2005), None, Some(2016)] {
         builder.add_release(1, year);
     }
-    builder.add_artist(2, "Unreleased");
+    // Only connected: no releases, so no years either.
+    builder.connect(
+        (2, "Unreleased"),
+        (1, "Rihanna"),
+        Kind::Feature,
+        evidence(),
+        1,
+    );
     let (network, _) = builder.build();
 
     let detail = network.detail(1).unwrap();
@@ -283,10 +290,22 @@ fn of_equally_strong_partners_the_best_known_is_named() {
 fn an_artist_without_connections_has_no_partner() {
     let mut builder = NetworkBuilder::new();
     builder.add_artist(1, "Loner");
+    builder.add_release(1, None);
     let (network, _) = builder.build();
 
     assert!(network.detail(1).unwrap().partner.is_none());
     assert!(network.detail(99).is_none());
+}
+
+#[test]
+fn an_artist_without_connections_or_releases_is_left_out() {
+    // A namesake only credited as a writer: no music, no connections.
+    let network = network(&[named(1, "Drake", 0), named(2, "Drake", 5)]);
+
+    assert_eq!(found(&network, "drake"), ["Drake"]);
+    assert!(network.artist(1).is_none());
+    assert!(network.artist(2).is_some());
+    assert_eq!(network.artist_count(), 1);
 }
 
 #[test]

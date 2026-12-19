@@ -214,3 +214,39 @@ fn a_track_is_better_proof_than_a_whole_album() {
     assert_eq!(proof.title, "Produced Track");
     assert_eq!(proof.others, 1, "the album counts as one track");
 }
+
+#[test]
+fn the_summary_counts_the_connections_per_kind_and_the_memory_they_take() {
+    let artists = r#"<artists>
+<artist><id>1</id><name>Host</name><members><name id="5">Member</name></members></artist>
+<artist><id>2</id><name>Guest A</name></artist>
+<artist><id>3</id><name>Guest B</name></artist>
+<artist><id>4</id><name>Producer</name></artist>
+<artist><id>5</id><name>Member</name><groups><name id="1">Host</name></groups></artist>
+</artists>"#;
+    let releases = r#"<releases>
+<release id="100"><artists><artist><id>1</id><name>Host</name></artist></artists><title>Album</title>
+<tracklist>
+<track><position>1</position><title>One</title><extraartists>
+<artist><id>2</id><name>Guest A</name><role>Featuring</role></artist>
+<artist><id>4</id><name>Producer</name><role>Producer</role></artist>
+</extraartists></track>
+<track><position>2</position><title>Two</title><extraartists>
+<artist><id>3</id><name>Guest B</name><role>Featuring</role></artist>
+</extraartists></track>
+</tracklist></release>
+</releases>"#;
+    let dumps = Dumps::new(artists, MASTERS, releases);
+    dumps.read().unwrap();
+
+    let (summary, network) = build(
+        &dumps,
+        "[roles]\nfeature  featuring\nproduction  producer\n",
+    );
+
+    assert_eq!(summary.feature_connections, 2);
+    assert_eq!(summary.production_connections, 1);
+    assert_eq!(summary.member_connections, 1);
+    assert_eq!(summary.memory, network.memory());
+    assert!(summary.memory.connections > 0 && summary.memory.artists > 0);
+}

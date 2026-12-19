@@ -395,6 +395,124 @@ discard     narrator
 discard     read by
 discard     other
 
+# --- the largest roles that were not in the table yet, on the December 2026
+# dump (most of them make no connection; listed so the overview of
+# unclassified roles shows what is still left)
+production  produced-by
+production  written & produced by
+production  written and produced by
+production  composed & produced by
+production  producción
+production  producent
+production  co-produced
+production  vocal producer
+production  dj / producer
+feature     rap (featuring)
+feature     feature artist
+discard     co-executive producer
+discard     assistant producer
+discard     remix production
+discard     remix & additional production by
+discard     pre-production
+discard     beats              # like "programmed by"; producers are credited as producer
+discard     loops
+discard     samples
+discard     sequenced by
+discard     overdubbed by
+discard     tracking by
+discard     tape op
+discard     direct metal mastering by
+discard     plated by
+discard     restoration
+discard     sound designer
+discard     instrumentation by
+discard     musical assistance
+discard     music consultant
+discard     score
+discard     score editor
+discard     copyist
+discard     transcription by
+discard     adapted by (text)
+discard     realization
+discard     created by
+discard     concept by
+discard     design concept
+discard     creative director
+discard     sleeve
+discard     logo
+discard     typography
+discard     stylist
+discard     make-up
+discard     hair
+discard     costume designer
+discard     model
+discard     choreography
+discard     set designer
+discard     lighting
+discard     camera operator
+discard     cameraman
+discard     director of photography
+discard     film editor
+discard     film technician
+discard     video editor
+discard     editor
+discard     script by
+discard     research
+discard     interviewer
+discard     interviewee
+discard     presenter
+discard     hosted by
+discard     crew
+discard     stage manager
+discard     tour manager
+discard     booking
+discard     promotion
+discard     marketing
+discard     public relations
+discard     legal
+discard     contractor
+discard     consultant
+discard     advisor
+discard     administrator
+discard     project manager
+performing  music director     # the conductor of an orchestra, or in film music the composer
+performing  mc
+performing  coro
+performing  speech
+performing  vocoder
+performing  sounds
+performing  noises
+performing  whistle
+performing  drum machine
+performing  sequencer
+performing  computer
+performing  tape
+performing  turntables
+performing  field recording
+performing  rhythm section
+performing  finger snaps
+performing  guitar synthesizer
+performing  e-bow
+performing  electric upright bass
+performing  bass saxophone
+performing  baglama
+performing  tambura
+performing  jew's harp
+performing  goblet drum
+performing  didgeridoo
+performing  hurdy gurdy
+performing  washboard
+performing  wind
+performing  blues harp
+performing  kazoo
+performing  ney
+performing  panpipes
+performing  pandeiro
+performing  cajón
+performing  surdo
+performing  saw
+performing  talking drum
+
 [joins]
 
 # --- guest
@@ -473,6 +591,13 @@ discard     director
 discard     дирижер
 discard     liest
 discard     gelesen von
+
+# --- discard: the A and B side of a single, or a split release: two
+# recordings, not one made together
+discard     b/w
+discard     bw
+discard     c/w
+discard     split
 
 # --- main: several main artists
 main        &
