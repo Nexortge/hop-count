@@ -1,0 +1,16 @@
+# Claude / agent-bestanden: alleen lokaal
+CLAUDE.md
+.claude/
+docs/agents/
+.scratch/
+
+# Discogs-dumps en ingelezen data (groot)
+data/
+
+# Geheimen (Discogs-token)
+.env
+
+# Build-uitvoer
+target/
+web/node_modules/
+web/dist/
