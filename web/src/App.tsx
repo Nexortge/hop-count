@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import { httpApi, type Artist, type HopCountApi, type LinkType, type PathResponse } from './api'
+import { About } from './components/About'
 import { NoPath } from './components/NoPath'
 import { HopTotal } from './components/HopTotal'
 import { OtherRoutes } from './components/OtherRoutes'
@@ -67,7 +68,6 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   const loading = search !== null
   const ready = !!(from.field.artist && to.field.artist && from.field.artist.id !== to.field.artist.id)
   const same = !!(from.field.artist && from.field.artist.id === to.field.artist?.id)
-  const empty = !from.field.text && !to.field.text
 
   async function findPath(a: Artist, b: Artist) {
     const mine = ++searches.current
@@ -182,7 +182,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
           />
         </div>
       )}
-      {!result && !loading && empty && <DataSource />}
+      {start && <About />}
     </main>
   )
 }

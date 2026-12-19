@@ -182,11 +182,29 @@ describe('the start screen', () => {
     expect(option).toHaveTextContent('active 2000–2024 · 340 releases')
   })
 
-  it('shows where the data comes from only while both fields are empty', async () => {
-    const user = userEvent.setup()
+  it('tells what Hop Count is, how it works, what it is built with and who built it', () => {
     renderApp(fakeApi({}))
+    const about = screen.getByRole('region', { name: 'About Hop Count' })
+    for (const heading of ['What it does', 'How it works', 'Built with']) {
+      expect(within(about).getByRole('heading', { name: heading })).toBeInTheDocument()
+    }
+    expect(within(about).getByText('Rust')).toBeInTheDocument()
+    expect(within(about).getByText('Built by Nexortge')).toBeInTheDocument()
+    expect(within(about).getByRole('link', { name: 'Source on GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/Nexortge/hop-count',
+    )
+    expect(within(about).getByText('Data from Discogs')).toBeInTheDocument()
+  })
+
+  it('keeps the about section while typing, and leaves it behind with the first search', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
     await user.type(screen.getByRole('combobox', { name: 'from' }), 'Dra')
-    expect(screen.queryByText('Data from Discogs')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'About Hop Count' })).toBeInTheDocument()
+    await user.clear(screen.getByRole('combobox', { name: 'from' }))
+    await search(user, DRAKE, KENDRICK)
+    expect(screen.queryByRole('region', { name: 'About Hop Count' })).not.toBeInTheDocument()
   })
 
   it('swaps from and to', async () => {
@@ -945,8 +963,12 @@ describe('the language switch', () => {
   }
   const DATA = new Set(dataWords([ARTISTS, ONE_HOP, THREE_HOPS]))
 
-  /** Words that are the same in Dutch and English. */
-  const SHARED = new Set(['hop', 'hops', 'count', 'data', 'discogs', 'genius', 'feature', 'in', 'release', 'releases', 'route', 'routes', 'server', 'nl', 'en'])
+  /** Words that are the same in Dutch and English, and names: of the tools Hop Count is built with, and of its maker. */
+  const SHARED = new Set([
+    ...['hop', 'hops', 'count', 'data', 'discogs', 'genius', 'feature', 'in', 'release', 'releases', 'route', 'routes', 'server', 'nl', 'en'],
+    ...['of', 'producer', 'band', 'open'],
+    ...['rust', 'axum', 'sqlite', 'react', 'typescript', 'tailwind', 'css', 'vite', 'webgl', 'nexortge', 'github'],
+  ])
 
   /**
    * What the page says itself, in words: its text and its labels for screen

@@ -73,6 +73,16 @@ export type Words = {
   noPath: string
   otherArtist: string
   dataSource: string
+  /** The small readme on the start screen, and its parts. */
+  about: string
+  aboutWhat: string
+  aboutWhatText: string
+  aboutHow: string
+  aboutHowText: string
+  aboutStack: string
+  /** Such as "Built by Nexortge". */
+  builtBy: (name: string) => string
+  sourceOnGitHub: string
 }
 
 /** The detail line of an artist, such as "active 2006–2024 · 340 releases · with Rihanna and others". */
@@ -147,6 +157,16 @@ const EN: Words = {
   noPath: 'No path found',
   otherArtist: 'Choose another artist',
   dataSource: 'Data from Discogs',
+  about: 'About Hop Count',
+  aboutWhat: 'What it does',
+  aboutWhatText:
+    'Pick two artists and Hop Count finds the shortest chain of people who really worked together between them: on a feature, as producer, or in the same band. Each step comes with a track that proves it.',
+  aboutHow: 'How it works',
+  aboutHowText:
+    'Hop Count reads all of Discogs, the big open music database: some 7 million artists and 7 million collaborations, kept as one network. A search walks out from both artists at once until the two sides meet, mostly in under a millisecond. When several routes are just as short, the one with the most tracks made together wins.',
+  aboutStack: 'Built with',
+  builtBy: (name) => `Built by ${name}`,
+  sourceOnGitHub: 'Source on GitHub',
 }
 
 const NL: Words = {
@@ -192,6 +212,16 @@ const NL: Words = {
   noPath: 'Geen pad gevonden',
   otherArtist: 'Kies een andere artiest',
   dataSource: 'Data van Discogs',
+  about: 'Over Hop Count',
+  aboutWhat: 'Wat het doet',
+  aboutWhatText:
+    'Kies twee artiesten en Hop Count vindt de kortste keten van mensen die echt samenwerkten: op een feature, als producer of in dezelfde band. Bij elke stap staat een nummer dat het bewijst.',
+  aboutHow: 'Hoe het werkt',
+  aboutHowText:
+    "Hop Count leest heel Discogs, de grote open muziekdatabase: zo'n 7 miljoen artiesten en 7 miljoen samenwerkingen, bewaard als één netwerk. Een zoektocht loopt vanaf beide artiesten tegelijk uit tot de twee kanten elkaar raken, meestal in minder dan een milliseconde. Zijn er meerdere routes even kort, dan wint die met de meeste samen gemaakte nummers.",
+  aboutStack: 'Gemaakt met',
+  builtBy: (name) => `Gemaakt door ${name}`,
+  sourceOnGitHub: 'Broncode op GitHub',
 }
 
 export const WORDS: Record<Language, Words> = { en: EN, nl: NL }
