@@ -23,6 +23,9 @@ export const COUNTING_WORDS = 'verbindingen doorzocht'
 export const othersText = (others: number) =>
   `+${formatCount(others)} ${others === 1 ? 'ander nummer' : 'andere nummers'}`
 
+/** The name of the Genius search for a proof track, such as "Poetic Justice op Genius". */
+export const geniusLabel = (title: string) => `${title} op Genius`
+
 /** What a screen reader says about a path, such as "3 hops van Drake naar Nirvana". */
 export const pathAnnouncement = (hops: number, from: string, to: string) =>
   `${hops} ${hopsWord(hops)} van ${from} naar ${to}`

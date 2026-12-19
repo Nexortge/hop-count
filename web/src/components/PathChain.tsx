@@ -50,7 +50,7 @@ export function PathChain({ artists, links, animate, onPick }: PathChainProps) {
                   <RelationLine type={link.type} from={i / last} to={(i + 1) / last} />
                 </span>
                 <div className="pt-4 pb-[calc(var(--spacing-4)+var(--spacing-2))] @max-[560px]:pt-[24px] @max-[560px]:pb-[32px] @max-[560px]:[&_.album-cover]:hidden">
-                  <HopLink link={link} groupOnly={isGroupOnly(link, artist, next)} />
+                  <HopLink link={link} artistNames={[artist.name, next.name]} groupOnly={isGroupOnly(link, artist, next)} />
                 </div>
               </li>
             ),

@@ -197,6 +197,51 @@ describe('a path', () => {
     expect(member).toHaveTextContent('lid van Nirvana')
   })
 
+  it('links the title of the proof track to a Genius search for the two artists and the title', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
+    await search(user, DRAKE, KENDRICK)
+    const link = await screen.findByRole('link', { name: 'Poetic Justice op Genius' })
+    expect(link).toHaveTextContent('Poetic Justice')
+    expect(link).toHaveAttribute('href', 'https://genius.com/search?q=Drake%20Kendrick%20Lamar%20Poetic%20Justice')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link.getAttribute('rel')).toContain('noopener')
+  })
+
+  it('keeps the Genius search whole with &, accents, quotes and other odd characters', async () => {
+    const title = `Ça & "Ève" – l'été #1? 50% / +`
+    const odd: PathResponse = {
+      ...ONE_HOP,
+      links: [{ ...ONE_HOP.links[0], title }],
+    }
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': odd }))
+    await search(user, DRAKE, KENDRICK)
+    const link = await screen.findByRole('link', { name: `${title} op Genius` })
+    const url = new URL(link.getAttribute('href')!)
+    expect(url.origin + url.pathname).toBe('https://genius.com/search')
+    expect([...url.searchParams.keys()]).toEqual(['q'])
+    expect(url.searchParams.get('q')).toBe(`Drake Kendrick Lamar ${title}`)
+  })
+
+  it('links an album as proof to a Genius search for the album, but not a group without a shared track', async () => {
+    const albumProof: PathResponse = {
+      ...THREE_HOPS,
+      links: [
+        { type: 'production', title: 'Madvillainy', credit: 'Producer', others: 0 },
+        ...THREE_HOPS.links.slice(1),
+      ],
+    }
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': albumProof }))
+    await search(user, DOOM, NIRVANA)
+    const result = await screen.findByRole('region', { name: 'Resultaat' })
+    const album = within(result).getByRole('link', { name: 'Madvillainy op Genius' })
+    expect(new URL(album.getAttribute('href')!).searchParams.get('q')).toBe('MF DOOM Kendrick Lamar Madvillainy')
+    const [, , , , , member] = within(result).getAllByRole('listitem')
+    expect(within(member).queryByRole('link')).not.toBeInTheDocument()
+  })
+
   it('still says where the data comes from', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
