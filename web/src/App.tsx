@@ -106,13 +106,13 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
     toInput.current?.focus()
   }
 
-  /** An artist in the path becomes the from-artist, and the search starts again from there. */
+  /**
+   * An artist in the path becomes the from-artist, and the to-field waits for
+   * a new to-artist: searching to the same one would only show the rest of this path.
+   */
   function pick(artist: Artist) {
     from.choose(artist)
-    window.scrollTo?.(0, 0)
-    const target = to.field.artist
-    if (target && target.id !== artist.id) void findPath(artist, target)
-    else retry()
+    retry()
   }
 
   return (

@@ -336,34 +336,30 @@ describe('choosing an artist', () => {
   })
 })
 
-const TWO_HOPS: PathResponse = {
-  artists: [KENDRICK, GROHL, NIRVANA],
-  links: [THREE_HOPS.links[1], THREE_HOPS.links[2]],
-  visited: [],
-  checked: 3180,
-}
-
 describe('clicking an artist in the path', () => {
-  it('searches again from that artist', async () => {
+  it('makes that artist the from-artist and asks for a new to-artist', async () => {
     const user = userEvent.setup()
-    renderApp(fakeApi({ '3-5': THREE_HOPS, '2-5': TWO_HOPS }))
+    renderApp(fakeApi({ '3-5': THREE_HOPS, '2-1': { ...ONE_HOP, artists: [KENDRICK, DRAKE] } }))
     await search(user, DOOM, NIRVANA)
     await user.click(await screen.findByRole('button', { name: 'Zoek vanaf Kendrick Lamar' }))
-    expect(await screen.findByRole('heading', { name: '2 hops' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Kendrick Lamar')
-    expect(screen.getByRole('combobox', { name: 'naar' })).toHaveValue('Nirvana')
+    const to = screen.getByRole('combobox', { name: 'naar' })
+    expect(to).toHaveValue('')
+    expect(to).toHaveFocus()
+    expect(screen.queryByRole('region', { name: 'Resultaat' })).not.toBeInTheDocument()
+
+    await choose(user, 'naar', DRAKE)
+    await user.click(screen.getByRole('button', { name: 'Zoek pad' }))
+    expect(await screen.findByRole('heading', { name: '1 hop' })).toBeInTheDocument()
   })
 
-  it('makes the to-artist the from-artist and asks for a new to-artist', async () => {
+  it('does the same for the to-artist', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
     await user.click(await screen.findByRole('button', { name: 'Zoek vanaf Nirvana' }))
     expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Nirvana')
-    const to = screen.getByRole('combobox', { name: 'naar' })
-    expect(to).toHaveValue('')
-    expect(to).toHaveFocus()
-    expect(screen.queryByRole('region', { name: 'Resultaat' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'naar' })).toHaveValue('')
   })
 
   it('does not offer the from-artist, the search already starts there', async () => {
