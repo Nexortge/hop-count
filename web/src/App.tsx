@@ -1,5 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { findArtists, findPath, type Artist, type Link, type LinkType, type PathResponse } from './api'
+import {
+  findArtists,
+  findPath,
+  type Artist,
+  type ArtistDetail,
+  type Link,
+  type LinkType,
+  type PathResponse,
+} from './api'
 
 export function App() {
   const [from, setFrom] = useState<Artist | null>(null)
@@ -99,6 +107,17 @@ function ProofText({ link, between }: { link: Link; between: [Artist, Artist] })
   return <span>{parts.join(' · ')}</span>
 }
 
+/** Such as "actief 2006–2024 · 340 releases · o.a. met Rihanna". */
+function detailText({ releases, from, to, partner }: ArtistDetail) {
+  const parts = []
+  if (from !== undefined && to !== undefined) {
+    parts.push(from === to ? `actief ${from}` : `actief ${from}–${to}`)
+  }
+  parts.push(`${releases.toLocaleString('nl-NL')} ${releases === 1 ? 'release' : 'releases'}`)
+  if (partner) parts.push(`o.a. met ${partner}`)
+  return parts.join(' · ')
+}
+
 type ArtistPickerProps = {
   label: string
   selected: Artist | null
@@ -142,7 +161,8 @@ function ArtistPicker({ label, selected, onSelect }: ArtistPickerProps) {
                 }}
               >
                 {artist.name}
-              </button>
+              </button>{' '}
+              <small>{detailText(artist.detail)}</small>
             </li>
           ))}
         </ul>

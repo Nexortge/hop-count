@@ -70,6 +70,18 @@ pub struct RawRelease {
     pub tracks: Vec<RawTrack>,
 }
 
+impl RawRelease {
+    /// Every credit on the release: its main and extra artists, and those
+    /// of its tracks.
+    pub fn credits(&self) -> impl Iterator<Item = &RawCredit> {
+        self.artists.iter().chain(&self.extra_artists).chain(
+            self.tracks
+                .iter()
+                .flat_map(|track| track.artists.iter().chain(&track.extra_artists)),
+        )
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct RawTrack {
     pub position: String,

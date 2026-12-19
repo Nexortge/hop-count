@@ -58,10 +58,9 @@ async fn mf_doom_and_viktor_vaughn_are_the_same_artist() {
     let by_name = search(&backend, "MF DOOM").await;
 
     // MF DOOM has the most releases, so that is the name shown.
-    assert_eq!(
-        by_alias,
-        [json!({ "id": MF_DOOM, "name": "MF DOOM", "detail": "" })]
-    );
+    assert_eq!(by_alias.len(), 1, "{by_alias:?}");
+    assert_eq!(by_alias[0]["id"], MF_DOOM);
+    assert_eq!(by_alias[0]["name"], "MF DOOM");
     assert_eq!(by_name, by_alias);
 }
 

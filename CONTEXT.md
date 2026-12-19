@@ -14,6 +14,10 @@ _Avoid_: act, musician, node
 Another name under which an artist released music, such as Viktor Vaughn for MF DOOM. An alias is not a separate artist.
 _Avoid_: pseudonym, stage name
 
+**Name variation**:
+Another way an artist's name was printed on a record, such as "MF Doom" for MF DOOM. Discogs keeps every way an artist was credited, mistakes included, so a name variation finds an artist but counts for less than their name or an alias.
+_Avoid_: ANV, spelling
+
 **Connection**:
 Two artists who really worked together, "in the room together", of one of the kinds feature, production or member. Session musicians, writers, composers, mixing, mastering, samples and remixes don't count, not even when a composer is the main artist on a classical record.
 _Avoid_: link, edge, relation

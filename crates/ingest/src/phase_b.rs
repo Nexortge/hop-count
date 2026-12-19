@@ -22,7 +22,7 @@ use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, PROOFS_FILE, 
 use crate::artists::{AliasClusters, ArtistsDump, display_name};
 use crate::composers::{CLASSICAL_COMPOSERS_FILE, ComposerCount, Composers};
 use crate::filters;
-use crate::raw::{RawCredit, RawRecord, RawRelease, RawTrack, read_raw};
+use crate::raw::{RawCredit, RawMaster, RawRecord, RawRelease, RawTrack, read_raw};
 use crate::role_table::{JoinKind, RoleKind, RoleTable, normalize_join};
 use crate::roles::{Tally, base_role, split_roles};
 
@@ -68,14 +68,18 @@ pub struct BuildSummary {
 pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result<BuildSummary> {
     let raw_path = build_dir.join(crate::raw::RAW_FILE);
     let clusters = AliasClusters::read(&raw_path)?;
-    // A first round over the releases: who is a composer, and how well
-    // known each master is.
+    // A first round over the masters and releases: who is a composer, and
+    // the year and how well known each master is.
     let mut composer_count = ComposerCount::default();
-    let mut masters = MasterReleases::default();
+    let mut masters = Masters::default();
     read_raw(&raw_path, |record| {
-        if let RawRecord::Release(release) = record {
-            composer_count.add(&release, role_table);
-            masters.add(&release);
+        match record {
+            RawRecord::Master(master) => masters.add_master(&master),
+            RawRecord::Release(release) => {
+                composer_count.add(&release, role_table);
+                masters.add_release(&release);
+            }
+            RawRecord::Artist(_) => {}
         }
         Ok(())
     })?;
@@ -101,6 +105,8 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
             if filters::makes_connections(&release) {
                 artists.count_release(&release);
                 rules.connect(&mut builder, &release);
+                let year = masters.year_of(&release);
+                count_music_made(&mut builder, &clusters, role_table, &release, year);
             } else {
                 releases_left_out += 1;
             }
@@ -175,7 +181,7 @@ struct Rules<'a> {
     table: &'a RoleTable,
     clusters: &'a AliasClusters,
     composers: &'a Composers,
-    masters: &'a MasterReleases,
+    masters: &'a Masters,
     /// Base roles not in the table, counted per credit.
     unclassified_roles: Tally,
     /// Normalized joins not in the table, counted per artist after the join.
@@ -189,7 +195,7 @@ impl<'a> Rules<'a> {
         table: &'a RoleTable,
         clusters: &'a AliasClusters,
         composers: &'a Composers,
-        masters: &'a MasterReleases,
+        masters: &'a Masters,
     ) -> Self {
         Rules {
             table,
@@ -351,17 +357,69 @@ impl<'a> Rules<'a> {
     }
 }
 
-/// How many releases each master has: how well known its tracks are.
-#[derive(Default)]
-struct MasterReleases {
-    releases: HashMap<u32, u32>,
+/// Counts the release, with the year it first came out, once for every
+/// artist who made music on it: for the detail line that tells namesakes
+/// apart. That is a main artist, or an extra artist with a role that is not
+/// discarded (feature, production, member or performing). Writers and the
+/// like don't count: Discogs often links a writer to the wrong artist of
+/// the same name (Ervin Drake's songs to Drake, the rapper).
+fn count_music_made(
+    builder: &mut NetworkBuilder,
+    clusters: &AliasClusters,
+    table: &RoleTable,
+    release: &RawRelease,
+    year: Option<u16>,
+) {
+    let main = release
+        .artists
+        .iter()
+        .chain(release.tracks.iter().flat_map(|track| &track.artists));
+    let made_music = |credit: &&RawCredit| {
+        split_roles(&credit.role)
+            .any(|role| !matches!(table.role(role), Some(RoleKind::Discard) | None))
+    };
+    let extra = release
+        .extra_artists
+        .iter()
+        .chain(release.tracks.iter().flat_map(|track| &track.extra_artists))
+        .filter(made_music);
+    let mut counted = HashSet::new();
+    for credit in main.chain(extra) {
+        let artist = clusters.key(credit.artist);
+        if counted.insert(artist) {
+            builder.add_release(artist, year);
+        }
+    }
 }
 
-impl MasterReleases {
-    fn add(&mut self, release: &RawRelease) {
+/// Per master: how many releases it has, which tells how well known its
+/// tracks are, and the year it first came out.
+#[derive(Default)]
+struct Masters {
+    releases: HashMap<u32, u32>,
+    years: HashMap<u32, u16>,
+}
+
+impl Masters {
+    fn add_master(&mut self, master: &RawMaster) {
+        if let Some(year) = master.year {
+            self.years.insert(master.id, year);
+        }
+    }
+
+    fn add_release(&mut self, release: &RawRelease) {
         if let Some(master) = release.master {
             *self.releases.entry(master).or_default() += 1;
         }
+    }
+
+    /// The year the music of this release first came out: that of its
+    /// master, so that a reissue counts as the original; otherwise its own.
+    fn year_of(&self, release: &RawRelease) -> Option<u16> {
+        release
+            .master
+            .and_then(|master| self.years.get(&master).copied())
+            .or(release.year)
     }
 
     /// The number of releases of the master of this release; 1 if it has

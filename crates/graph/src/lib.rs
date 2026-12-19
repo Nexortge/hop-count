@@ -2,7 +2,8 @@
 //!
 //! The ingest builds a [`Network`] with a [`NetworkBuilder`] and stores it
 //! with [`Network::save`]; the server loads it with [`Network::load`] and asks
-//! it two questions: [`Network::find_artists`] and [`Network::search`].
+//! it two questions: [`Network::find_artists`] and [`Network::search`]. For
+//! each artist found, [`Network::detail`] tells namesakes apart.
 //!
 //! The proof track of every connection is not in the network, but in a
 //! SQLite file on disk ([`Proofs`]): it is only needed for the few hops of a
@@ -22,15 +23,17 @@ use std::path::Path as FsPath;
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
+mod names;
 mod proofs;
 
+use names::{NameIndex, NameKind, TypoAutomata};
 pub use proofs::{PROOFS_FILE, Proof, Proofs};
 
 /// File name of the network in the build directory.
 pub const NETWORK_FILE: &str = "network.bin";
 
 const MAGIC: &[u8; 8] = b"HOPNET\0\0";
-const FORMAT_VERSION: u32 = 4;
+const FORMAT_VERSION: u32 = 5;
 
 /// Discogs id of an artist.
 pub type DiscogsId = u32;
@@ -195,6 +198,24 @@ pub struct Search<'a> {
 /// The most artists [`Search::visited`] names.
 pub const VISITED_NAMES: usize = 12;
 
+/// The most artists [`Network::find_artists`] finds.
+pub const FOUND_ARTISTS: usize = 10;
+
+/// What tells an artist apart from namesakes, as [`Network::detail`] gives
+/// it: such as "active 2006–2024 · 340 releases · among others with Rihanna".
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Detail<'a> {
+    /// Number of releases the artist made music on, of those that make
+    /// connections.
+    pub releases: u32,
+    /// The first and the last year of those releases; `None` if none has a
+    /// year.
+    pub years: Option<(u16, u16)>,
+    /// The artist with whom they made the most tracks; `None` without
+    /// connections a path can use.
+    pub partner: Option<Artist<'a>>,
+}
+
 /// The loaded network, ready to be searched.
 #[derive(Serialize, Deserialize)]
 pub struct Network {
@@ -210,6 +231,10 @@ pub struct Network {
     variations: Vec<String>,
     /// Discogs ids of merged aliases and the artist they lead to.
     alias_ids: Vec<(DiscogsId, ArtistIndex)>,
+    /// Every name of every artist, to find them by.
+    name_index: NameIndex,
+    /// Per artist, the releases they made music on.
+    releases: Vec<Releases>,
     /// Every connection appears twice in the flat arrays (a → b and b → a);
     /// each such position is called a slot. The slots `offsets[a]..offsets[a + 1]`
     /// belong to artist `a`, and `neighbors[slot]` is the artist on the other side.
@@ -221,6 +246,8 @@ pub struct Network {
     large_tracks_only: Vec<bool>,
     #[serde(skip)]
     by_id: HashMap<DiscogsId, ArtistIndex>,
+    #[serde(skip)]
+    typos: TypoAutomata,
 }
 
 impl Network {
@@ -312,22 +339,56 @@ impl Network {
         })
     }
 
-    /// Finds artists by name: the name shown, an alias or a name variation.
-    /// For now only the exact name, ignoring case.
+    /// Finds up to [`FOUND_ARTISTS`] artists by name: the name shown, an
+    /// alias or a name variation, ignoring case, accents and punctuation.
+    /// The best match goes first: the exact name, then the start of a name
+    /// (while typing), then a name with one or two typos. Of equal matches,
+    /// the artist with the most releases goes first: the best known. A
+    /// match on a name variation counts a tenth of the releases: Discogs
+    /// makes one of every way an artist was credited, mistakes included
+    /// (Brahms credited as "Mozart"), and Pete Drake, credited "Drake" on
+    /// some records, shouldn't go before Drake. Still Wolfgang Amadeus
+    /// Mozart goes before the artists called just Mozart.
     pub fn find_artists(&self, query: &str) -> Vec<Artist<'_>> {
-        let query = query.trim().to_lowercase();
-        if query.is_empty() {
-            return Vec::new();
-        }
-        let matches = |name: &String| name.to_lowercase() == query;
-        (0..self.ids.len())
-            .filter(|&artist| {
-                matches(&self.names[artist])
-                    || self.aliases_of(artist).iter().any(matches)
-                    || self.variations_of(artist).iter().any(matches)
-            })
-            .map(|artist| self.artist_at(artist as ArtistIndex))
+        let hits = self.name_index.find(query, FOUND_ARTISTS, &self.typos);
+        let mut hits: Vec<_> = hits.into_iter().collect();
+        hits.sort_unstable_by_key(|&(artist, hit)| {
+            let artist = artist as usize;
+            let releases = match hit.kind {
+                NameKind::Name => self.releases[artist].count,
+                NameKind::Variation => self.releases[artist].count / 10,
+            };
+            (hit.quality, Reverse(releases), self.ids[artist])
+        });
+        hits.truncate(FOUND_ARTISTS);
+        hits.into_iter()
+            .map(|(artist, _)| self.artist_at(artist))
             .collect()
+    }
+
+    /// What tells the artist with this Discogs id (or that of a merged
+    /// alias) apart from namesakes.
+    pub fn detail(&self, id: DiscogsId) -> Option<Detail<'_>> {
+        let artist = *self.by_id.get(&id)?;
+        let at = artist as usize;
+        // The most tracks together; of equally many, the best known.
+        let partner = self
+            .slots_of(artist)
+            .filter(|&slot| !self.large_tracks_only[slot])
+            .max_by_key(|&slot| {
+                let other = self.neighbors[slot] as usize;
+                (
+                    self.weights[slot],
+                    self.releases[other].count,
+                    Reverse(self.ids[other]),
+                )
+            })
+            .map(|slot| self.artist_at(self.neighbors[slot]));
+        Some(Detail {
+            releases: self.releases[at].count,
+            years: self.releases[at].years(),
+            partner,
+        })
     }
 
     /// Searches the path from `from` to `to`: the fewest hops, and of all
@@ -593,6 +654,32 @@ impl Trace {
     }
 }
 
+/// The releases an artist made music on: how many, and the first and last
+/// year among them; see [`Detail`].
+#[derive(Serialize, Deserialize, Clone, Copy, Default)]
+struct Releases {
+    count: u32,
+    /// 0 while none has a year; kept this small for ten million artists.
+    first_year: u16,
+    last_year: u16,
+}
+
+impl Releases {
+    fn add(&mut self, year: Option<u16>) {
+        self.count += 1;
+        if let Some(year) = year.filter(|&year| year > 0) {
+            if self.first_year == 0 || year < self.first_year {
+                self.first_year = year;
+            }
+            self.last_year = self.last_year.max(year);
+        }
+    }
+
+    fn years(self) -> Option<(u16, u16)> {
+        (self.first_year != 0).then_some((self.first_year, self.last_year))
+    }
+}
+
 /// Builds a [`Network`] from artists and connections.
 #[derive(Default)]
 pub struct NetworkBuilder {
@@ -603,6 +690,8 @@ pub struct NetworkBuilder {
     variations: Vec<(ArtistIndex, String)>,
     alias_ids: Vec<(DiscogsId, ArtistIndex)>,
     by_id: HashMap<DiscogsId, ArtistIndex>,
+    /// Per artist, see [`Detail`].
+    releases: Vec<Releases>,
     connections: HashMap<(ArtistIndex, ArtistIndex), Connection>,
     /// Per connection, the tracks it was made on so far. Kept apart from
     /// `connections`, so that a connection on one track (most of them)
@@ -664,6 +753,16 @@ impl NetworkBuilder {
             .extend(names.aliases.into_iter().map(|name| (artist, name)));
         self.variations
             .extend(names.variations.into_iter().map(|name| (artist, name)));
+    }
+
+    /// Counts one more release for the artist with this id (added before),
+    /// for [`Network::detail`]: call it once per release they are credited
+    /// on, with its year. An unknown id is ignored.
+    pub fn add_release(&mut self, id: DiscogsId, year: Option<u16>) {
+        let Some(&artist) = self.by_id.get(&id) else {
+            return;
+        };
+        self.releases[artist as usize].add(year);
     }
 
     /// Connects two artists on `track`. Each time the same two are connected
@@ -837,10 +936,29 @@ impl NetworkBuilder {
             });
         }
 
+        let name_index = NameIndex::build(
+            self.names
+                .iter()
+                .enumerate()
+                .map(|(artist, name)| (artist as ArtistIndex, NameKind::Name, name.as_str()))
+                .chain(
+                    self.aliases
+                        .iter()
+                        .map(|(artist, name)| (*artist, NameKind::Name, name.as_str())),
+                )
+                .chain(
+                    self.variations
+                        .iter()
+                        .map(|(artist, name)| (*artist, NameKind::Variation, name.as_str())),
+                ),
+        );
         let (alias_offsets, aliases) = flatten(artist_count, self.aliases);
         let (variation_offsets, variations) = flatten(artist_count, self.variations);
         let network = Network {
             by_id,
+            typos: TypoAutomata::default(),
+            name_index,
+            releases: self.releases,
             ids: self.ids,
             names: self.names,
             alias_offsets,
@@ -864,6 +982,7 @@ impl NetworkBuilder {
         let artist = self.ids.len() as ArtistIndex;
         self.ids.push(id);
         self.names.push(name.to_owned());
+        self.releases.push(Releases::default());
         self.by_id.insert(id, artist);
         artist
     }

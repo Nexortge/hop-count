@@ -3,7 +3,18 @@
 export type Artist = {
   id: number
   name: string
-  detail: string
+  detail: ArtistDetail
+}
+
+/** What tells namesakes apart, such as "actief 2006–2024 · 340 releases · o.a. met Rihanna". */
+export type ArtistDetail = {
+  /** Number of releases the artist is credited on. */
+  releases: number
+  /** The first and last year of those releases; absent if none has a year. */
+  from?: number
+  to?: number
+  /** The artist they made the most tracks with. */
+  partner?: string
 }
 
 export type LinkType = 'feature' | 'production' | 'member'

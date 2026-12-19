@@ -2,7 +2,8 @@
 //! frontend.
 //!
 //! API (the shapes follow the API contract in the spec):
-//! - `GET /api/artists?q=<name>` → `[{ id, name, detail }]`
+//! - `GET /api/artists?q=<name>` → `[{ id, name, detail }]`, the best match
+//!   first; `detail` is `{ releases, from?, to?, partner? }`
 //! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, visited, checked }` or
 //!   `{ noPath: true, visited, checked }`; with the proof track of each hop
 //!   from [`graph::Proofs`]
@@ -62,16 +63,39 @@ type Shared = State<Arc<Loaded>>;
 struct ArtistJson {
     id: DiscogsId,
     name: String,
-    /// Line to tell namesakes apart; comes later.
-    detail: String,
+    detail: DetailJson,
 }
 
-impl From<graph::Artist<'_>> for ArtistJson {
-    fn from(artist: graph::Artist<'_>) -> Self {
+/// What tells namesakes apart; the web page makes a line of it, such as
+/// "actief 2006–2024 · 340 releases · o.a. met Rihanna".
+#[derive(Serialize)]
+struct DetailJson {
+    /// Number of releases the artist is credited on.
+    releases: u32,
+    /// The first and last year of those releases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<u16>,
+    /// The name of the artist they made the most tracks with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partner: Option<String>,
+}
+
+impl ArtistJson {
+    fn new(network: &Network, artist: graph::Artist<'_>) -> Self {
+        let detail = network
+            .detail(artist.id)
+            .expect("an artist from the network");
         ArtistJson {
             id: artist.id,
             name: artist.name.to_owned(),
-            detail: String::new(),
+            detail: DetailJson {
+                releases: detail.releases,
+                from: detail.years.map(|(from, _)| from),
+                to: detail.years.map(|(_, to)| to),
+                partner: detail.partner.map(|partner| partner.name.to_owned()),
+            },
         }
     }
 }
@@ -148,7 +172,7 @@ async fn find_artists(
             .network
             .find_artists(&query.q)
             .into_iter()
-            .map(ArtistJson::from)
+            .map(|artist| ArtistJson::new(&loaded.network, artist))
             .collect(),
     )
 }
@@ -173,7 +197,11 @@ async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Res
         None => PathOutcome::NoPath { no_path: true },
         Some(path) => match links(&loaded, &path) {
             Ok(links) => PathOutcome::Found {
-                artists: path.artists.into_iter().map(ArtistJson::from).collect(),
+                artists: path
+                    .artists
+                    .into_iter()
+                    .map(|artist| ArtistJson::new(network, artist))
+                    .collect(),
                 links,
             },
             Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, format!("{err:#}")),

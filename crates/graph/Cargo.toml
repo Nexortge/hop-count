@@ -9,3 +9,6 @@ anyhow.workspace = true
 serde.workspace = true
 postcard.workspace = true
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+fst = "0.4.7"
+levenshtein_automata = "0.2.1"
+deunicode = "1.6.2"

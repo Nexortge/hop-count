@@ -9,6 +9,8 @@ discard     backing vocals
 production  producer
 production  co-producer
 discard     executive-producer
+performing  guitar
+discard     written-by
 
 [joins]
 guest       feat

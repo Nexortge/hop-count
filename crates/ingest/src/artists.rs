@@ -293,14 +293,8 @@ impl<'a> ArtistsDump<'a> {
 
     /// Counts a release for the merged aliases credited on it.
     pub fn count_release(&mut self, release: &RawRelease) {
-        let credits = release.artists.iter().chain(&release.extra_artists).chain(
-            release
-                .tracks
-                .iter()
-                .flat_map(|track| track.artists.iter().chain(&track.extra_artists)),
-        );
         let mut seen = HashSet::new();
-        for credit in credits {
+        for credit in release.credits() {
             if self.clusters.is_merged(credit.artist) && seen.insert(credit.artist) {
                 *self.releases.entry(credit.artist).or_default() += 1;
             }
