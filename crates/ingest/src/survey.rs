@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 
-use crate::filters::{COMPOSED_BY, UNOFFICIAL, VARIOUS, extra_artists, main_artists};
+use crate::filters::{
+    UNOFFICIAL, VARIOUS, composed_by, extra_artists, is_composed_by, main_artists,
+};
 use crate::raw::{RAW_FILE, RawArtist, RawCredit, RawRecord, RawRelease, read_raw};
 use crate::roles::{
     RELEASE_BASE_ROLES_FILE, TRACK_BASE_ROLES_FILE, Tally, base_role, qualifiers, split_roles,
@@ -90,7 +92,7 @@ impl Survey {
         self.features.add(release);
         self.unofficial.add(release);
 
-        let composers = composers(release);
+        let composers = composed_by(release);
         let main_artists = main_artist_ids(release);
         let composer_is_main = main_artists.iter().any(|id| composers.contains(id));
         if composer_is_main {
@@ -401,7 +403,8 @@ impl Classical {
         // case) and with a master (better known).
         if list.len() < EXAMPLES && main_artists >= 2 && release.master.is_some() {
             let composer_names = dedup(
-                composer_credits(release)
+                extra_artists(release)
+                    .filter(|credit| is_composed_by(credit))
                     .map(|credit| credit.name.as_str())
                     .collect(),
             );
@@ -449,11 +452,6 @@ impl Classical {
     }
 }
 
-fn composer_credits(release: &RawRelease) -> impl Iterator<Item = &RawCredit> {
-    extra_artists(release)
-        .filter(|credit| split_roles(&credit.role).any(|role| base_role(role) == COMPOSED_BY))
-}
-
 /// Whether a single role is performing on the record (an instrument, vocals,
 /// conducting), roughly: not a "... By" role and not a known office role.
 fn is_performing(role: &str) -> bool {
@@ -476,12 +474,6 @@ fn is_performing(role: &str) -> bool {
     ];
     let base = base_role(role);
     !(base.ends_with(" by") || base.ends_with("-by") || NOT_PERFORMING.contains(&base.as_str()))
-}
-
-fn composers(release: &RawRelease) -> HashSet<u32> {
-    composer_credits(release)
-        .map(|credit| credit.artist)
-        .collect()
 }
 
 /// The ids of the release and track main artists.

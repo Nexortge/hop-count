@@ -43,7 +43,13 @@ This runs both phases and writes the result to `data/build/`:
   name, and never with a group that has a member list.
   Left out: compilations of Various Artists, unofficial releases (bootlegs,
   leaks), and on a classical release a composer who is a main artist there
-  but only composed it (Mozart next to the orchestra). The weight of a
+  but only composed it (Mozart next to the orchestra). Discogs often leaves
+  out the "Composed By" credit there, so phase B first counts, per artist,
+  the classical releases they composed and those they performed on (played,
+  sang, conducted). Whoever composed at least 20 and more often than they
+  performed counts as a composer on every classical release; the count is in
+  `data/build/classical-composers.tsv`. Leonard Bernstein composed, but
+  conducted more often, so he keeps his connections. The weight of a
   connection is the number of different tracks the two made together;
   versions of one track (same master and track title) count once.
 

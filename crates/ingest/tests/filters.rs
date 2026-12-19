@@ -19,13 +19,19 @@ performing  conductor
 
 /// Runs phase A and B on the given artists and releases.
 fn build(artists: &str, releases: &str) -> (ingest::BuildSummary, Network) {
+    let (summary, dumps) = build_in(artists, releases);
+    let network = Network::load(&dumps.build_dir().join(graph::NETWORK_FILE)).unwrap();
+    (summary, network)
+}
+
+/// Runs phase A and B, and keeps the folder with the build directory.
+fn build_in(artists: &str, releases: &str) -> (ingest::BuildSummary, Dumps) {
     let dumps = Dumps::new(artists, MASTERS, releases);
     dumps.read().unwrap();
     let role_table = dumps.build_dir().join("test-role-table.txt");
     std::fs::write(&role_table, ROLE_TABLE).unwrap();
     let summary = ingest::build(&dumps.build_dir(), &role_table).unwrap();
-    let network = Network::load(&dumps.build_dir().join(graph::NETWORK_FILE)).unwrap();
-    (summary, network)
+    (summary, dumps)
 }
 
 #[test]
@@ -222,4 +228,160 @@ fn releases_that_are_left_out_do_not_count_for_the_name_shown() {
     let (_, network) = build(artists, &releases);
 
     assert_eq!(network.artist(2).unwrap().name, "Seba");
+}
+
+/// A classical release of Mozart's music played by an orchestra and
+/// conducted by Karl Böhm, all three main artists, with `extra` as extra
+/// artists of the release.
+fn classical_release(id: u32, genre: &str, extra: &str) -> String {
+    format!(
+        r#"<release id="{id}"><artists>
+<artist><id>1</id><name>Wolfgang Amadeus Mozart</name><join>,</join></artist>
+<artist><id>2</id><name>Wiener Philharmoniker</name><join>,</join></artist>
+<artist><id>3</id><name>Karl Böhm</name></artist></artists>
+<title>Release {id}</title>
+<extraartists>{extra}</extraartists>
+<genres><genre>{genre}</genre></genres>
+<tracklist><track><position>1</position><title>Allegro</title></track></tracklist></release>
+"#
+    )
+}
+
+/// Many classical releases on which Mozart is credited "Composed By" and
+/// plays nothing, a lone release by a pianist on which the conductor
+/// composed a cadenza, and then `last`.
+fn after_many_classical_releases(last: &str) -> String {
+    let mut releases = String::from("<releases>\n");
+    let mozart = r#"<artist><id>1</id><name>Wolfgang Amadeus Mozart</name><role>Composed By</role></artist>"#;
+    for id in 100..130 {
+        // On other releases than the one under test: only the composer as
+        // main artist, so these make no connections themselves.
+        releases.push_str(&format!(
+            r#"<release id="{id}"><artists><artist><id>1</id><name>Wolfgang Amadeus Mozart</name></artist></artists>
+<title>Release {id}</title><extraartists>{mozart}</extraartists>
+<genres><genre>Classical</genre></genres>
+<tracklist><track><position>1</position><title>Andante</title></track></tracklist></release>
+"#
+        ));
+    }
+    releases.push_str(
+        r#"<release id="200"><artists><artist><id>4</id><name>Pianist</name></artist></artists>
+<title>Concerto</title>
+<extraartists><artist><id>3</id><name>Karl Böhm</name><role>Composed By [Cadenza]</role></artist></extraartists>
+<genres><genre>Classical</genre></genres>
+<tracklist><track><position>1</position><title>Cadenza</title></track></tracklist></release>
+"#,
+    );
+    releases.push_str(last);
+    releases.push_str("</releases>");
+    releases
+}
+
+const CLASSICAL_ARTISTS: &str = r#"<artists>
+<artist><id>1</id><name>Wolfgang Amadeus Mozart</name></artist>
+<artist><id>2</id><name>Wiener Philharmoniker</name></artist>
+<artist><id>3</id><name>Karl Böhm</name></artist>
+<artist><id>4</id><name>Pianist</name></artist>
+</artists>"#;
+
+#[test]
+fn a_composer_is_left_out_of_a_classical_release_without_a_composed_by_credit_there() {
+    // Like r2830250: Mozart next to the orchestra, with no "Composed By" on
+    // this release, but on many other classical releases.
+    let last = classical_release(300, "Classical", "");
+
+    let (summary, network) = build(CLASSICAL_ARTISTS, &after_many_classical_releases(&last));
+
+    assert!(
+        network.connection(1, 2).is_none(),
+        "Mozart and the orchestra"
+    );
+    assert!(
+        network.connection(1, 3).is_none(),
+        "Mozart and the conductor"
+    );
+    assert_eq!(summary.classical_composers, 1, "Mozart, not Böhm");
+}
+
+#[test]
+fn a_conductor_who_composed_one_cadenza_stays_connected() {
+    // Karl Böhm is credited "Composed By" once; on this release he is a
+    // main artist with no role, like the orchestra.
+    let last = classical_release(300, "Classical", "");
+
+    let (_, network) = build(CLASSICAL_ARTISTS, &after_many_classical_releases(&last));
+
+    assert!(network.connection(2, 3).is_some());
+}
+
+#[test]
+fn a_composer_who_conducts_a_classical_release_stays_connected() {
+    let last = classical_release(
+        300,
+        "Classical",
+        r#"<artist><id>1</id><name>Wolfgang Amadeus Mozart</name><role>Conductor</role></artist>"#,
+    );
+
+    let (_, network) = build(CLASSICAL_ARTISTS, &after_many_classical_releases(&last));
+
+    assert!(network.connection(1, 2).is_some());
+}
+
+#[test]
+fn outside_classical_a_known_composer_keeps_their_connections() {
+    let last = classical_release(300, "Jazz", "");
+
+    let (_, network) = build(CLASSICAL_ARTISTS, &after_many_classical_releases(&last));
+
+    assert!(network.connection(1, 2).is_some());
+}
+
+#[test]
+fn the_overview_of_classical_composers_counts_their_releases() {
+    let last = classical_release(300, "Classical", "");
+    let (_, dumps) = build_in(CLASSICAL_ARTISTS, &after_many_classical_releases(&last));
+
+    let overview =
+        std::fs::read_to_string(dumps.build_dir().join(ingest::CLASSICAL_COMPOSERS_FILE)).unwrap();
+
+    let lines: Vec<_> = overview.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "composed\tperformed\tid\tname",
+            "30\t0\t1\tWolfgang Amadeus Mozart",
+            "1\t0\t3\tKarl Böhm"
+        ]
+    );
+}
+
+#[test]
+fn a_conductor_who_composed_often_but_conducted_more_stays_connected() {
+    // Like Leonard Bernstein: "Composed By" on many classical releases, but
+    // "Conductor" on more. Only the last release has him with the
+    // orchestra, as a main artist with no role.
+    let alone = |id: u32, role: &str| {
+        format!(
+            r#"<release id="{id}"><artists><artist><id>3</id><name>Karl Böhm</name></artist></artists>
+<title>Release {id}</title>
+<extraartists><artist><id>3</id><name>Karl Böhm</name><role>{role}</role></artist></extraartists>
+<genres><genre>Classical</genre></genres>
+<tracklist><track><position>1</position><title>Track</title></track></tracklist></release>
+"#
+        )
+    };
+    let mut releases = String::from("<releases>\n");
+    for id in 100..130 {
+        releases.push_str(&alone(id, "Composed By"));
+    }
+    for id in 200..240 {
+        releases.push_str(&alone(id, "Conductor"));
+    }
+    releases.push_str(&classical_release(300, "Classical", ""));
+    releases.push_str("</releases>");
+
+    let (summary, network) = build(CLASSICAL_ARTISTS, &releases);
+
+    assert_eq!(summary.classical_composers, 0);
+    assert!(network.connection(2, 3).is_some());
 }

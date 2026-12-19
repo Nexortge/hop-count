@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 
+use crate::composers::Composers;
 use crate::raw::{RawCredit, RawRelease};
 use crate::role_table::{RoleKind, RoleTable};
 use crate::roles::{base_role, split_roles};
@@ -33,38 +34,67 @@ pub fn makes_connections(release: &RawRelease) -> bool {
 }
 
 /// The main artists who get no connections on this release: on a release
-/// with the genre Classical, those credited "Composed By" on it without a
-/// performing role (playing, singing, conducting, or as a guest). Discogs
-/// puts Mozart next to the orchestra that plays him; Steve Reich playing
-/// with his ensemble stays. In other genres a composer who is a main artist
-/// is an artist writing their own music, so this is empty there.
-pub fn composers_left_out(release: &RawRelease, table: &RoleTable) -> HashSet<u32> {
-    if !release
+/// with the genre Classical, the composers without a performing role
+/// (playing, singing, conducting, or as a guest). A composer is credited
+/// "Composed By" on this release, or is one of the known `composers`.
+/// Discogs puts Mozart next to the orchestra that plays him, often without
+/// that credit; Steve Reich playing with his ensemble stays. In other
+/// genres a composer who is a main artist is an artist writing their own
+/// music, so this is empty there.
+pub fn composers_left_out(
+    release: &RawRelease,
+    table: &RoleTable,
+    composers: &Composers,
+) -> HashSet<u32> {
+    if !is_classical(release) {
+        return HashSet::new();
+    }
+    let composed = composed_by(release);
+    let performers = performers(release, table);
+    main_artists(release)
+        .map(|credit| credit.artist)
+        .filter(|&artist| {
+            (composed.contains(&artist) || composers.contains(artist))
+                && !performers.contains(&artist)
+        })
+        .collect()
+}
+
+/// Whether the release has the genre Classical.
+pub fn is_classical(release: &RawRelease) -> bool {
+    release
         .genres
         .iter()
         .any(|genre| genre.eq_ignore_ascii_case(CLASSICAL))
-    {
-        return HashSet::new();
-    }
-    let mut composers = HashSet::new();
-    let mut performers = HashSet::new();
-    for credit in extra_artists(release) {
-        for role in split_roles(&credit.role) {
-            if base_role(role) == COMPOSED_BY {
-                composers.insert(credit.artist);
-            }
-            if matches!(
-                table.role(role),
-                Some(RoleKind::Performing | RoleKind::Feature)
-            ) {
-                performers.insert(credit.artist);
-            }
-        }
-    }
-    main_artists(release)
+}
+
+/// The artists credited "Composed By" on this release.
+pub fn composed_by(release: &RawRelease) -> HashSet<u32> {
+    extra_artists(release)
+        .filter(|credit| is_composed_by(credit))
         .map(|credit| credit.artist)
-        .filter(|artist| composers.contains(artist) && !performers.contains(artist))
         .collect()
+}
+
+/// The artists with a performing role on this release: playing, singing,
+/// conducting, or as a guest.
+pub fn performers(release: &RawRelease, table: &RoleTable) -> HashSet<u32> {
+    extra_artists(release)
+        .filter(|credit| {
+            split_roles(&credit.role).any(|role| {
+                matches!(
+                    table.role(role),
+                    Some(RoleKind::Performing | RoleKind::Feature)
+                )
+            })
+        })
+        .map(|credit| credit.artist)
+        .collect()
+}
+
+/// Whether the credit has the role "Composed By".
+pub fn is_composed_by(credit: &RawCredit) -> bool {
+    split_roles(&credit.role).any(|role| base_role(role) == COMPOSED_BY)
 }
 
 /// Main artists of the release and of its tracks.

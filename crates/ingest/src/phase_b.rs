@@ -20,6 +20,7 @@ use std::path::Path;
 use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, TrackId};
 
 use crate::artists::{AliasClusters, ArtistsDump, display_name};
+use crate::composers::{CLASSICAL_COMPOSERS_FILE, Composers};
 use crate::filters;
 use crate::raw::{RawCredit, RawRecord, RawRelease, RawTrack, read_raw};
 use crate::role_table::{JoinKind, RoleKind, RoleTable, normalize_join};
@@ -55,17 +56,26 @@ pub struct BuildSummary {
     /// Composers left out of a classical release they only composed,
     /// counted once per release.
     pub composers_left_out: usize,
+    /// Artists that count as a composer on every classical release, also
+    /// where they are not credited "Composed By".
+    pub classical_composers: usize,
 }
 
 /// Builds the network from the intermediate file in `build_dir` with the
 /// rules of `role_table`, and stores it there, together with the overviews
-/// of unclassified roles and joins.
+/// of unclassified roles and joins and of classical composers.
 pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result<BuildSummary> {
     let raw_path = build_dir.join(crate::raw::RAW_FILE);
     let clusters = AliasClusters::read(&raw_path)?;
+    // A first round over the releases: who is a composer.
+    let composers = Composers::count_and_write(
+        &raw_path,
+        role_table,
+        &build_dir.join(CLASSICAL_COMPOSERS_FILE),
+    )?;
     let mut builder = NetworkBuilder::new();
     let mut artists = ArtistsDump::new(&clusters);
-    let mut rules = Rules::new(role_table, &clusters);
+    let mut rules = Rules::new(role_table, &clusters, &composers);
     // Phase A writes the artists first; members are connected once they
     // are all in.
     let mut members_connected = false;
@@ -112,6 +122,7 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
         largest_alias_cluster: clusters.largest,
         releases_left_out,
         composers_left_out: rules.composers_left_out,
+        classical_composers: composers.len(),
     })
 }
 
@@ -154,6 +165,7 @@ impl<'a> Credited<'a> {
 struct Rules<'a> {
     table: &'a RoleTable,
     clusters: &'a AliasClusters,
+    composers: &'a Composers,
     /// Base roles not in the table, counted per credit.
     unclassified_roles: Tally,
     /// Normalized joins not in the table, counted per artist after the join.
@@ -163,10 +175,11 @@ struct Rules<'a> {
 }
 
 impl<'a> Rules<'a> {
-    fn new(table: &'a RoleTable, clusters: &'a AliasClusters) -> Self {
+    fn new(table: &'a RoleTable, clusters: &'a AliasClusters, composers: &'a Composers) -> Self {
         Rules {
             table,
             clusters,
+            composers,
             unclassified_roles: Tally::default(),
             unclassified_joins: Tally::default(),
             composers_left_out: 0,
@@ -210,10 +223,11 @@ impl<'a> Rules<'a> {
         }
 
         // A composer who only composed a classical release has no part in it.
-        let left_out: HashSet<DiscogsId> = filters::composers_left_out(release, self.table)
-            .into_iter()
-            .map(|artist| self.clusters.key(artist))
-            .collect();
+        let left_out: HashSet<DiscogsId> =
+            filters::composers_left_out(release, self.table, self.composers)
+                .into_iter()
+                .map(|artist| self.clusters.key(artist))
+                .collect();
         self.composers_left_out += left_out.len();
         if !left_out.is_empty() {
             let casts = [&mut release_cast, &mut release_extras];

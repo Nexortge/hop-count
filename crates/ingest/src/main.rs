@@ -97,6 +97,11 @@ fn main() -> anyhow::Result<()> {
              {} composers on classical releases they only composed",
             built.releases_left_out, built.composers_left_out,
         );
+        println!(
+            "Composers: {} artists count as a composer on every classical release, see {}",
+            built.classical_composers,
+            cli.build.join(ingest::CLASSICAL_COMPOSERS_FILE).display(),
+        );
     }
     Ok(())
 }

@@ -6,6 +6,7 @@
 //! - phase B ([`build`]) reads the intermediate file and builds the network.
 
 mod artists;
+mod composers;
 mod dumps;
 mod filters;
 mod phase_a;
@@ -21,6 +22,7 @@ use std::path::Path;
 
 use anyhow::Context;
 
+pub use composers::CLASSICAL_COMPOSERS_FILE;
 pub use dumps::DumpSet;
 pub use phase_a::ReadSummary;
 pub use phase_b::{BuildSummary, UNCLASSIFIED_JOINS_FILE, UNCLASSIFIED_ROLES_FILE};
