@@ -1,0 +1,16 @@
+# The role table for the mini-Discogs tests: a small version of the real
+# role-table.txt in the root of the repo.
+
+[roles]
+feature     featuring
+feature     [featuring]
+discard     vocals
+discard     backing vocals
+production  producer
+production  co-producer
+discard     executive-producer
+
+[joins]
+guest       feat
+main        &
+discard     remixed by

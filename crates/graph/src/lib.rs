@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 pub const NETWORK_FILE: &str = "network.bin";
 
 const MAGIC: &[u8; 8] = b"HOPNET\0\0";
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = 2;
 
 /// Discogs id of an artist.
 pub type DiscogsId = u32;
@@ -53,13 +53,16 @@ pub struct Artist<'a> {
     pub name: &'a str,
 }
 
-/// One hop in a path.
+/// One hop in a path, or any connection between two artists.
 #[derive(Clone, Copy, Debug)]
 pub struct Hop<'a> {
     pub kind: Kind,
     /// Number of times the two artists were credited together.
     pub weight: u32,
     pub evidence: &'a Evidence,
+    /// The two only share tracks with more than three artists (a posse
+    /// cut). Such a connection is kept, but a path never uses it.
+    pub large_tracks_only: bool,
 }
 
 /// A path: `hops[i]` is the connection between `artists[i]` and `artists[i + 1]`.
@@ -81,6 +84,8 @@ pub struct Network {
     neighbors: Vec<ArtistIndex>,
     kinds: Vec<Kind>,
     weights: Vec<u32>,
+    /// Per slot: see [`Hop::large_tracks_only`].
+    large_tracks_only: Vec<bool>,
     /// Per slot, an index into `evidence`.
     slot_evidence: Vec<u32>,
     evidence: Vec<Evidence>,
@@ -135,9 +140,25 @@ impl Network {
         self.ids.len()
     }
 
-    /// Number of connections in the network.
+    /// Number of connections a path can use.
     pub fn connection_count(&self) -> usize {
-        self.neighbors.len() / 2
+        self.neighbors.len() / 2 - self.large_track_connection_count()
+    }
+
+    /// Number of connections only on tracks with more than three artists,
+    /// which a path doesn't use.
+    pub fn large_track_connection_count(&self) -> usize {
+        self.large_tracks_only.iter().filter(|&&flag| flag).count() / 2
+    }
+
+    /// The connection between two artists, if there is one, including one
+    /// that a path doesn't use.
+    pub fn connection(&self, a: DiscogsId, b: DiscogsId) -> Option<Hop<'_>> {
+        let a = *self.by_id.get(&a)?;
+        let b = *self.by_id.get(&b)?;
+        self.slots_of(a)
+            .find(|&slot| self.neighbors[slot] == b)
+            .map(|slot| self.hop_at(slot))
     }
 
     /// The artist with this Discogs id, if it is in the network.
@@ -173,6 +194,9 @@ impl Network {
                 break;
             }
             for slot in self.slots_of(artist) {
+                if self.large_tracks_only[slot] {
+                    continue;
+                }
                 let next = self.neighbors[slot];
                 if !seen[next as usize] {
                     seen[next as usize] = true;
@@ -219,6 +243,7 @@ impl Network {
             kind: self.kinds[slot],
             weight: self.weights[slot],
             evidence: &self.evidence[self.slot_evidence[slot] as usize],
+            large_tracks_only: self.large_tracks_only[slot],
         }
     }
 
@@ -249,6 +274,7 @@ struct Connection {
     kind: Kind,
     weight: u32,
     evidence: Evidence,
+    large_tracks_only: bool,
 }
 
 impl NetworkBuilder {
@@ -262,14 +288,39 @@ impl NetworkBuilder {
     }
 
     /// Connects two artists. Each time the same two are connected again, the
-    /// connection's weight goes up by one; the first evidence is kept.
-    /// Unknown artists are added with `name`.
+    /// connection's weight goes up by one; the first kind and evidence are
+    /// kept. Unknown artists are added with `name`.
     pub fn connect(
+        &mut self,
+        a: (DiscogsId, &str),
+        b: (DiscogsId, &str),
+        kind: Kind,
+        evidence: Evidence,
+    ) {
+        self.add_connection(a, b, kind, evidence, false);
+    }
+
+    /// Like [`NetworkBuilder::connect`], for two artists on a track with
+    /// more than three artists. If the two are never connected otherwise,
+    /// the connection gets the flag [`Hop::large_tracks_only`]. Once they
+    /// are, the kind and evidence of that other connection win.
+    pub fn connect_on_large_track(
+        &mut self,
+        a: (DiscogsId, &str),
+        b: (DiscogsId, &str),
+        kind: Kind,
+        evidence: Evidence,
+    ) {
+        self.add_connection(a, b, kind, evidence, true);
+    }
+
+    fn add_connection(
         &mut self,
         (a, a_name): (DiscogsId, &str),
         (b, b_name): (DiscogsId, &str),
         kind: Kind,
         evidence: Evidence,
+        large_tracks_only: bool,
     ) {
         let a = self.index_of(a, a_name);
         let b = self.index_of(b, b_name);
@@ -277,14 +328,27 @@ impl NetworkBuilder {
             return;
         }
         let key = (a.min(b), a.max(b));
-        self.connections
-            .entry(key)
-            .and_modify(|connection| connection.weight += 1)
-            .or_insert(Connection {
-                kind,
-                weight: 1,
-                evidence,
-            });
+        match self.connections.get_mut(&key) {
+            Some(connection) => {
+                connection.weight += 1;
+                if connection.large_tracks_only && !large_tracks_only {
+                    connection.large_tracks_only = false;
+                    connection.kind = kind;
+                    connection.evidence = evidence;
+                }
+            }
+            None => {
+                self.connections.insert(
+                    key,
+                    Connection {
+                        kind,
+                        weight: 1,
+                        evidence,
+                        large_tracks_only,
+                    },
+                );
+            }
+        }
     }
 
     pub fn build(self) -> Network {
@@ -306,6 +370,7 @@ impl NetworkBuilder {
         let mut neighbors = vec![0; slot_count];
         let mut kinds = vec![Kind::Feature; slot_count];
         let mut weights = vec![0; slot_count];
+        let mut large_tracks_only = vec![false; slot_count];
         let mut slot_evidence = vec![0; slot_count];
         let mut evidence = Vec::with_capacity(self.connections.len());
         let mut next = offsets[..artist_count].to_vec();
@@ -322,6 +387,7 @@ impl NetworkBuilder {
                 neighbors[slot] = to;
                 kinds[slot] = connection.kind;
                 weights[slot] = connection.weight;
+                large_tracks_only[slot] = connection.large_tracks_only;
                 slot_evidence[slot] = evidence_index;
             }
         }
@@ -334,6 +400,7 @@ impl NetworkBuilder {
             neighbors,
             kinds,
             weights,
+            large_tracks_only,
             slot_evidence,
             evidence,
         }

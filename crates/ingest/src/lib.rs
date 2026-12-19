@@ -10,6 +10,7 @@ mod phase_a;
 mod phase_b;
 mod progress;
 mod raw;
+mod role_table;
 mod roles;
 mod survey;
 mod xml;
@@ -20,8 +21,9 @@ use anyhow::Context;
 
 pub use dumps::DumpSet;
 pub use phase_a::ReadSummary;
-pub use phase_b::BuildSummary;
+pub use phase_b::{BuildSummary, UNCLASSIFIED_JOINS_FILE, UNCLASSIFIED_ROLES_FILE};
 pub use progress::{Progress, Stage};
+pub use role_table::ROLE_TABLE_FILE;
 pub use roles::{RELEASE_ROLES_FILE, TRACK_ROLES_FILE};
 pub use survey::SURVEY_FILE;
 
@@ -40,12 +42,12 @@ pub fn read(
     phase_a::read_dumps(&dumps, build_dir, on_progress)
 }
 
-/// Phase B: builds the network in `build_dir` from the intermediate file there.
-pub fn build(build_dir: &Path) -> anyhow::Result<BuildSummary> {
-    phase_b::build_network(
-        &build_dir.join(raw::RAW_FILE),
-        &build_dir.join(graph::NETWORK_FILE),
-    )
+/// Phase B: builds the network in `build_dir` from the intermediate file
+/// there, with the rules of the role table at `role_table` (see
+/// [`ROLE_TABLE_FILE`]).
+pub fn build(build_dir: &Path, role_table: &Path) -> anyhow::Result<BuildSummary> {
+    let role_table = role_table::RoleTable::load(role_table)?;
+    phase_b::build_network(build_dir, &role_table)
 }
 
 /// The survey: reads the intermediate file in `build_dir` and writes a
@@ -59,9 +61,10 @@ pub fn survey(build_dir: &Path) -> anyhow::Result<std::path::PathBuf> {
 pub fn run_all(
     dumps_dir: &Path,
     build_dir: &Path,
+    role_table: &Path,
     on_progress: impl FnMut(Progress),
 ) -> anyhow::Result<(ReadSummary, BuildSummary)> {
     let read = read(dumps_dir, build_dir, on_progress)?;
-    let built = build(build_dir)?;
+    let built = build(build_dir, role_table)?;
     Ok((read, built))
 }

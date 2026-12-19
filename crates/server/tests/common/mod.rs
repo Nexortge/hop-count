@@ -1,5 +1,7 @@
-//! Helpers for the skeleton test: run the mini-Discogs through the real
+//! Helpers for the backend tests: run the mini-Discogs through the real
 //! ingest, then query the server's API without a network port.
+
+#![allow(dead_code)]
 
 use std::fs::File;
 use std::io::Write;
@@ -22,7 +24,7 @@ const DUMP_KINDS: [&str; 3] = ["artists", "masters", "releases"];
 /// A mini-Discogs that went through the full ingest (phase A and B), with
 /// the server API on top.
 pub struct Backend {
-    _dir: TempDir,
+    dir: TempDir,
     app: Router,
 }
 
@@ -35,10 +37,16 @@ impl Backend {
         let build = dir.path().join("build");
         write_gzipped_dumps(&fixtures_dir(), &dumps);
 
-        ingest::run_all(&dumps, &build, |_| {}).unwrap();
+        let role_table = fixtures_dir().join("role-table.txt");
+        ingest::run_all(&dumps, &build, &role_table, |_| {}).unwrap();
         let app = server::router_from_build_dir(&build, None).unwrap();
 
-        Backend { _dir: dir, app }
+        Backend { dir, app }
+    }
+
+    /// The ingest's build directory, with the network and the overviews.
+    pub fn build_dir(&self) -> PathBuf {
+        self.dir.path().join("build")
     }
 
     /// Sends a GET request to the API and returns the status and JSON.
@@ -64,6 +72,29 @@ impl Backend {
             .unwrap_or_else(|| panic!("{name} not found in {json}"));
         hit["id"].clone()
     }
+
+    /// The path between two artists, looked up by exact name: the API's
+    /// answer, with status 200.
+    pub async fn path(&self, from: &str, to: &str) -> Value {
+        let from = self.artist_id(from).await;
+        let to = self.artist_id(to).await;
+        let (status, path) = self.get(&format!("/api/path?from={from}&to={to}")).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        path
+    }
+}
+
+/// The names of the artists in a path, in order; empty for "no path".
+pub fn names(path: &Value) -> Vec<String> {
+    path["artists"]
+        .as_array()
+        .map(|artists| {
+            artists
+                .iter()
+                .map(|artist| artist["name"].as_str().unwrap().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn fixtures_dir() -> PathBuf {

@@ -33,11 +33,35 @@ This runs both phases and writes the result to `data/build/`:
   name in `data/build/roles-track.tsv` and `roles-release.tsv`
   (`cargo run --release -p ingest -- read`). On the December 2026 dumps this
   takes about 8 minutes and writes a 14 GB `raw.bin`;
-- **phase B** builds the network `data/build/network.bin` from them
-  (`cargo run --release -p ingest -- build`). This way you can rebuild the
-  network without reading the dumps again.
+- **phase B** builds the network `data/build/network.bin` from them with
+  the rules of the role table (`cargo run --release -p ingest -- build`).
+  This way you can rebuild the network without reading the dumps again.
 
-Pick other folders with `--dumps` and `--build`.
+Pick other folders with `--dumps` and `--build`, and another role table with
+`--roles`.
+
+## The role table
+
+[`role-table.txt`](role-table.txt) says which Discogs credits count as a
+connection, in plain text: no Rust needed. Each line is a kind and a name:
+
+```text
+[roles]
+feature     featuring          # a guest artist on the track
+feature     [featuring]        # any role with this addition, such as "Vocals [Featuring]"
+production  producer
+discard     producer [executive]
+
+[joins]
+guest       feat               # "Shazz Feat. Derek Bays": Derek Bays is a guest
+main        &                  # "A & B": two main artists
+discard     remixed by         # "A Remixed By B": B is not an artist of the track
+```
+
+The comments at the top of the file explain the kinds and the rules. After
+a change, run only phase B. It also writes what the table doesn't know yet,
+by count: `data/build/unclassified-roles.tsv` (these roles count as discard)
+and `data/build/unclassified-joins.tsv` (these joins count as main).
 
 `cargo run --release -p ingest -- survey` writes `data/build/survey.md`: a
 report on `raw.bin` with counts and examples of how Discogs credits features,

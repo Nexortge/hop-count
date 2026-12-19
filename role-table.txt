@@ -1,0 +1,389 @@
+# Hop Count role table
+#
+# Which Discogs credits count as a connection between two artists. Phase B of
+# the ingest reads this file. After a change, rebuild the network without
+# reading the dumps again:
+#
+#     cargo run --release -p ingest -- build
+#
+# Phase B then also writes what this file doesn't know yet:
+#   data/build/unclassified-roles.tsv   roles, by count (they count as discard)
+#   data/build/unclassified-joins.tsv   joins, by count (they count as main)
+#
+# Every line is a kind, then a name. Case doesn't matter, and # starts a
+# comment. A name may appear only once per section.
+#
+# ---------------------------------------------------------------- [roles]
+# The role of an extra artist on a track or release, such as "Producer" or
+# "Vocals [Featuring]". Discogs writes several roles as a list
+# ("Written-By, Producer"); each counts on its own.
+#
+#   feature      a guest artist: connected to the main artists of the track
+#   production   a producer: connected to the main artists of the track
+#   member       a member of the group that is the main artist: connected to it
+#   discard      no connection
+#
+# A name can be
+#   producer               the role, with or without an addition in brackets
+#   [featuring]            any role with this addition ("Rap [Featuring]")
+#   producer [executive]   the role with this addition
+# The most specific line wins: role with addition, then addition, then role.
+# If a role has several additions with a line, the first one wins.
+#
+# ---------------------------------------------------------------- [joins]
+# The word Discogs puts between the main artists of a track or release, as
+# in "Shazz Feat. Derek Bays". Joins are compared in lower case, without
+# spaces, brackets, quotes and . , : ; at the edges: "Feat. ", ", Featuring",
+# "Feat:" and "(Feat.)" are "feat" and "featuring". No join, or just a comma,
+# counts as main.
+# The join decides the part of the artist after it:
+#
+#   guest        a guest artist, as with the role Featuring
+#   main         the same part as the artist before it: "A & B" are two
+#                main artists, and in "A Feat. B & C" C is a guest too
+#   production   a producer
+#   discard      not an artist of the track ("A Remixed By B")
+
+[roles]
+
+# --- feature
+feature     featuring
+feature     [featuring]
+feature     [feat.]
+feature     [feat]
+feature     [featured]
+feature     [duet]
+feature     [duet with]
+feature     guest              # also guest musicians on live albums; they were in the room
+feature     [guest]
+feature     vocals [with]
+feature     performer [with]
+feature     guest vocals
+feature     guest vocal
+feature     duet with
+feature     duet
+
+# --- production
+production  producer           # with any addition: additional, associate, co-producer, ...
+production  co-producer
+production  produced by
+production  produced
+production  production
+production  additional production
+production  additional production by
+production  associate producer
+production  co producer
+production  co-produced by
+production  producers
+
+# --- discard: producers who weren't in the studio
+discard     executive-producer
+discard     executive producer
+discard     producer [executive]
+discard     producer [assistant]
+discard     compilation producer
+discard     reissue producer
+discard     film producer
+discard     video producer
+discard     production manager
+discard     post production
+discard     product manager
+
+# --- discard: writers and composers
+discard     written-by
+discard     written by
+discard     songwriter
+discard     composed by
+discard     composer
+discard     music by
+discard     lyrics by
+discard     words by
+discard     text by
+discard     libretto by
+discard     arranged by
+discard     adapted by
+discard     orchestrated by
+discard     translated by
+discard     author
+
+# --- discard: mixing, remixing and engineering
+discard     remix
+discard     mixed by
+discard     dj mix
+discard     engineer
+discard     recorded by
+discard     mastered by
+discard     remastered by
+discard     lacquer cut by
+discard     programmed by
+discard     drum programming
+discard     edited by
+discard     technician
+discard     transferred by
+discard     compiled by
+discard     supervised by
+discard     recording supervisor
+
+# --- discard: session musicians, singers and conductors
+discard     vocals
+discard     backing vocals
+discard     lead vocals
+discard     harmony vocals
+discard     soprano vocals
+discard     alto vocals
+discard     tenor vocals
+discard     baritone vocals
+discard     bass vocals
+discard     mezzo-soprano vocals
+discard     contralto vocals
+discard     solo vocal
+discard     voice
+discard     chorus
+discard     choir
+discard     rap
+discard     scratches
+discard     performer
+discard     musician
+discard     instruments
+discard     soloist
+discard     conductor
+discard     chorus master
+discard     concertmaster
+discard     leader
+discard     orchestra
+discard     ensemble
+discard     band
+discard     backing band
+discard     accompanied by
+discard     strings
+discard     horns
+discard     brass
+discard     guitar
+discard     acoustic guitar
+discard     electric guitar
+discard     lead guitar
+discard     rhythm guitar
+discard     bass guitar
+discard     slide guitar
+discard     classical guitar
+discard     twelve-string guitar
+discard     steel guitar
+discard     pedal steel guitar
+discard     lap steel guitar
+discard     bass
+discard     electric bass
+discard     acoustic bass
+discard     double bass
+discard     contrabass
+discard     drums
+discard     drum
+discard     percussion
+discard     piano
+discard     grand piano
+discard     electric piano
+discard     keyboards
+discard     synthesizer
+discard     synth
+discard     organ
+discard     electric organ
+discard     sampler
+discard     electronics
+discard     effects
+discard     violin
+discard     viola
+discard     cello
+discard     violoncello
+discard     trumpet
+discard     trombone
+discard     saxophone
+discard     tenor saxophone
+discard     alto saxophone
+discard     baritone saxophone
+discard     soprano saxophone
+discard     flute
+discard     clarinet
+discard     bass clarinet
+discard     oboe
+discard     bassoon
+discard     french horn
+discard     horn
+discard     tuba
+discard     flugelhorn
+discard     cornet
+discard     harmonica
+discard     accordion
+discard     mandolin
+discard     banjo
+discard     fiddle
+discard     harp
+discard     harpsichord
+discard     vibraphone
+discard     marimba
+discard     congas
+discard     bongos
+discard     tambourine
+discard     handclaps
+discard     mellotron
+discard     clavinet
+
+# --- discard: no music
+discard     design
+discard     artwork
+discard     artwork by
+discard     art direction
+discard     cover
+discard     layout
+discard     illustration
+discard     graphics
+discard     graphic design
+discard     painting
+discard     photography by
+discard     photography
+discard     liner notes
+discard     sleeve notes
+discard     management
+discard     a&r
+discard     coordinator
+discard     directed by
+discard     film director
+discard     voice actor
+discard     narrator
+discard     read by
+discard     other
+
+[joins]
+
+# --- guest
+guest       feat
+guest       featuring
+guest       ft
+guest       f
+guest       f/
+guest       f./
+guest       feat/
+guest       ft/
+guest       w/
+guest       also featuring
+guest       and featuring
+guest       featured with
+guest       featuring the voice of
+guest       duet with
+guest       duet
+guest       en duo avec
+guest       duett med
+guest       duett mit
+guest       dueto con
+guest       avec la participation de
+guest       part. esp
+guest       special guest
+guest       special guests
+guest       with special guest
+guest       with special guests
+guest       introducing
+guest       starring
+guest       guest
+guest       guest artist
+guest       guest star
+guest       with guest
+guest       with guests
+guest       and special guest
+guest       featuring the
+guest       a duet with
+guest       in duet with
+guest       duets with
+guest       duet met
+guest       duet z
+guest       duet w/
+guest       a dueto con
+guest       duetto con
+guest       im duett mit
+guest       also starring
+guest       co-starring
+
+# --- production
+production  produced by
+
+# --- discard: not a collaboration
+discard     remixed by
+discard     mixed by
+discard     read by
+discard     narrated by
+discard     hosted by
+discard     music by
+discard     score by
+discard     lyrics by
+discard     arranged by
+discard     conducted by
+discard     conducting
+discard     conducting the
+discard     conducts
+discard     conductor
+discard     directed by
+discard     dirigent
+discard     leitung
+discard     ltg
+discard     o.l.v
+discard     direction
+discard     dir
+discard     director
+discard     дирижер
+discard     liest
+discard     gelesen von
+
+# --- main: several main artists
+main        &
+main        /
+main        and
+main        with
+main        -
+main        vs
+main        versus
+main        x
+main        +
+main        =
+main        presents
+main        pres
+main        meets
+main        and the
+main        and his
+main        with the
+main        aka
+main        a.k.a
+# the same as "&" or "and" in other languages and scripts
+main        •
+main        ·
+main        ∙
+main        ‧
+main        ・
+main        |
+main        –
+main        —
+main        ×
+main        con
+main        con el
+main        con la
+main        und
+main        und das
+main        mit
+main        y
+main        y su
+main        e
+main        et
+main        i
+main        a
+main        avec
+main        ja
+main        med
+main        og
+main        och
+main        en
+main        met
+main        com
+main        și
+main        si
+main        ir
+main        uz
+main        и
+main        ו
+main        と
+main        present

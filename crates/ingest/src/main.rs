@@ -17,6 +17,9 @@ struct Cli {
     /// Directory for the intermediate file, the role count and the network.
     #[arg(long, default_value = "data/build", global = true)]
     build: PathBuf,
+    /// The role table: which credits count as a connection (phase B).
+    #[arg(long, default_value = ingest::ROLE_TABLE_FILE, global = true)]
+    roles: PathBuf,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -68,12 +71,22 @@ fn main() -> anyhow::Result<()> {
     }
     if matches!(command, Command::All | Command::Build) {
         let start = Instant::now();
-        let built = ingest::build(&cli.build)?;
+        let built = ingest::build(&cli.build, &cli.roles)?;
         println!(
-            "Phase B done in {}: {} artists, {} connections",
+            "Phase B done in {}: {} artists, {} connections, plus {} only on tracks \
+             with more than three artists (not used for paths)",
             duration(start.elapsed()),
             built.artists,
-            built.connections
+            built.connections,
+            built.large_track_connections,
+        );
+        println!(
+            "Not in the role table {}: {} roles in {}, {} joins in {}",
+            cli.roles.display(),
+            built.unclassified_roles,
+            cli.build.join(ingest::UNCLASSIFIED_ROLES_FILE).display(),
+            built.unclassified_joins,
+            cli.build.join(ingest::UNCLASSIFIED_JOINS_FILE).display(),
         );
     }
     Ok(())

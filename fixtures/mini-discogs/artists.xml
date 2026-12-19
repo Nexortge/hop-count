@@ -1,4 +1,38 @@
 <artists>
 <artist><id>151199</id><name>Drake</name><realname>Aubrey Drake Graham</realname><profile>Canadian rapper, singer and actor.</profile><data_quality>Needs Vote</data_quality><urls><url>https://drakeofficial.com</url></urls><namevariations><name>Drizzy</name></namevariations></artist>
 <artist><id>1567208</id><name>Kendrick Lamar</name><realname>Kendrick Lamar Duckworth</realname><profile>Rapper from Compton, California.</profile><data_quality>Needs Vote</data_quality><namevariations><name>K. Lamar</name><name>Kendrick</name></namevariations><aliases><name id="2077468">K-Dot</name></aliases></artist>
+<artist><id>1001</id><name>Shazz</name></artist>
+<artist><id>1002</id><name>Derek Bays</name></artist>
+<artist><id>1027</id><name>Singer Songwriter</name></artist>
+<artist><id>1028</id><name>Featured Singer</name></artist>
+<artist><id>1029</id><name>Session Singer</name></artist>
+<artist><id>1030</id><name>Theremin Player</name></artist>
+<artist><id>1006</id><name>Kerri Chandler</name></artist>
+<artist><id>1007</id><name>Dennis Ferrer</name></artist>
+<artist><id>1031</id><name>Hans</name></artist>
+<artist><id>1032</id><name>Grete</name></artist>
+<artist><id>1008</id><name>Daft Punk</name></artist>
+<artist><id>1009</id><name>Pharrell Williams</name></artist>
+<artist><id>1010</id><name>Nile Rodgers</name></artist>
+<artist><id>1011</id><name>DJ Host</name></artist>
+<artist><id>1012</id><name>Rapper 1</name></artist>
+<artist><id>1013</id><name>Rapper 2</name></artist>
+<artist><id>1014</id><name>Rapper 3</name></artist>
+<artist><id>1015</id><name>Rapper 4</name></artist>
+<artist><id>1016</id><name>Rapper 5</name></artist>
+<artist><id>1017</id><name>Rapper 6</name></artist>
+<artist><id>1018</id><name>Rapper 7</name></artist>
+<artist><id>1019</id><name>Rapper 8</name></artist>
+<artist><id>1020</id><name>Rapper 9</name></artist>
+<artist><id>1021</id><name>Rapper 10</name></artist>
+<artist><id>1022</id><name>Album Artist</name></artist>
+<artist><id>1023</id><name>Album Producer</name></artist>
+<artist><id>1024</id><name>Label Boss</name></artist>
+<artist><id>1025</id><name>Track Producer</name></artist>
+<artist><id>1026</id><name>Both Producer</name></artist>
+<artist><id>1003</id><name>Wink</name></artist>
+<artist><id>1004</id><name>Lil Louis</name></artist>
+<artist><id>1005</id><name>B-Side Singer</name></artist>
+<artist><id>1033</id><name>Critical Point</name></artist>
+<artist><id>1034</id><name>Vikter Duplaix</name></artist>
 </artists>
