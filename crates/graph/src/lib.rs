@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 mod names;
 mod proofs;
 
-use names::{NameIndex, NameKind, TypoAutomata};
+use names::{NameIndex, NameKind, Quality, TypoAutomata};
 pub use proofs::{PROOFS_FILE, Proof, Proofs};
 
 /// File name of the network in the build directory.
@@ -341,9 +341,14 @@ impl Network {
 
     /// Finds up to [`FOUND_ARTISTS`] artists by name: the name shown, an
     /// alias or a name variation, ignoring case, accents and punctuation.
-    /// The best match goes first: the exact name, then the start of a name
-    /// (while typing), then a name with one or two typos. Of equal matches,
-    /// the artist with the most releases goes first: the best known. A
+    /// Under three letters only the exact name counts, and name variations
+    /// only from four.
+    ///
+    /// Exact names and names that start with the query (while typing) go
+    /// first, the best known first: the most releases, where an exact name
+    /// counts ten times its releases ("the" finds The Beatles before an
+    /// artist called The, but "air" finds Air before Air Supply). Then
+    /// names with one typo, then with two, again the best known first. A
     /// match on a name variation counts a tenth of the releases: Discogs
     /// makes one of every way an artist was credited, mistakes included
     /// (Brahms credited as "Mozart"), and Pete Drake, credited "Drake" on
@@ -354,11 +359,15 @@ impl Network {
         let mut hits: Vec<_> = hits.into_iter().collect();
         hits.sort_unstable_by_key(|&(artist, hit)| {
             let artist = artist as usize;
-            let releases = match hit.kind {
-                NameKind::Name => self.releases[artist].count,
-                NameKind::Variation => self.releases[artist].count / 10,
-            };
-            (hit.quality, Reverse(releases), self.ids[artist])
+            // In tenths of a release.
+            let mut weight = u64::from(self.releases[artist].count);
+            if hit.kind == NameKind::Name {
+                weight *= 10;
+            }
+            if hit.quality == Quality::Exact {
+                weight *= 10;
+            }
+            (hit.quality.tier(), Reverse(weight), self.ids[artist])
         });
         hits.truncate(FOUND_ARTISTS);
         hits.into_iter()

@@ -16,6 +16,13 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::ArtistIndex;
 
+/// From how many letters a query also finds names that start with it: a
+/// shorter one finds only the exact name, such as U2.
+const START_FROM: usize = 3;
+
+/// From how many letters a query also finds name variations.
+const VARIATIONS_FROM: usize = 4;
+
 /// How well a name matches the query; better first.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(crate) enum Quality {
@@ -24,6 +31,18 @@ pub(crate) enum Quality {
     Start,
     /// The name is this many typos (edits) away.
     Typos(u8),
+}
+
+impl Quality {
+    /// Matches in the same tier are compared by how well known the artist
+    /// is; a better tier always goes first. The exact name and the start of
+    /// a name share one: while typing "the", The Beatles should come up.
+    pub fn tier(self) -> u8 {
+        match self {
+            Quality::Exact | Quality::Start => 0,
+            Quality::Typos(typos) => typos,
+        }
+    }
 }
 
 /// Which kind of name: the name shown or an alias, or a name variation.
@@ -84,9 +103,9 @@ impl NameIndex {
         NameIndex { map, postings }
     }
 
-    /// The artists with a name like `query`, each with their best match: at
-    /// least `wanted` of them if there are that many, and every match as
-    /// good as the worst of those. `typos` makes the automaton for a query
+    /// The artists with a name like `query`, each with their best match:
+    /// every exact name and start of a name, and if those are fewer than
+    /// `wanted`, also the names with typos. `typos` makes the automaton for a query
     /// with typos.
     pub fn find(
         &self,
@@ -99,16 +118,20 @@ impl NameIndex {
         if query.is_empty() {
             return hits;
         }
+        let letters = query.chars().count();
+        // Short name variations, such as "The" for the London Symphony
+        // Orchestra or "MC" for Mariah Carey, are mostly mistakes.
+        let variations = letters >= VARIATIONS_FROM;
         if let Some(value) = self.map.get(&query) {
-            self.add(&mut hits, value, Quality::Exact);
+            self.add(&mut hits, value, Quality::Exact, variations);
         }
-        if hits.len() < wanted {
+        if letters >= START_FROM {
             let mut stream = self
                 .map
                 .search(fst::automaton::Str::new(&query).starts_with())
                 .into_stream();
             while let Some((_, value)) = stream.next() {
-                self.add(&mut hits, value, Quality::Start);
+                self.add(&mut hits, value, Quality::Start, variations);
             }
         }
         if hits.len() < wanted
@@ -120,15 +143,22 @@ impl NameIndex {
                 .into_stream();
             while let Some((_, value, state)) = stream.next() {
                 if let Distance::Exact(typos) = dfa.distance(state) {
-                    self.add(&mut hits, value, Quality::Typos(typos));
+                    self.add(&mut hits, value, Quality::Typos(typos), variations);
                 }
             }
         }
         hits
     }
 
-    /// Adds the artists of one name to `hits`, unless they matched better.
-    fn add(&self, hits: &mut HashMap<ArtistIndex, Hit>, value: u64, quality: Quality) {
+    /// Adds the artists of one name to `hits`, unless they matched better;
+    /// those for whom it is a name variation only if `variations`.
+    fn add(
+        &self,
+        hits: &mut HashMap<ArtistIndex, Hit>,
+        value: u64,
+        quality: Quality,
+        variations: bool,
+    ) {
         let (start, count) = (
             (value >> 32) as usize,
             (value & u64::from(u32::MAX)) as usize,
@@ -136,8 +166,10 @@ impl NameIndex {
         for &posting in &self.postings[start..start + count] {
             let kind = if posting & 1 == 0 {
                 NameKind::Name
-            } else {
+            } else if variations {
                 NameKind::Variation
+            } else {
+                continue;
             };
             let hit = Hit { quality, kind };
             hits.entry(posting >> 1)

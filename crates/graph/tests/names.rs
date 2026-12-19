@@ -99,15 +99,29 @@ fn the_start_of_a_name_finds_it_while_typing() {
 }
 
 #[test]
-fn an_exact_match_goes_before_the_start_of_a_name_and_before_a_typo() {
+fn an_exact_name_counts_ten_times_its_releases_against_the_start_of_a_name() {
+    let network = network(&[
+        named(1, "The", 86),
+        named(2, "The Beatles", 27000),
+        named(3, "Air", 1000),
+        named(4, "Air Supply", 2000),
+    ]);
+
+    // While typing "the", The Beatles; typed in full, Air.
+    assert_eq!(found(&network, "the"), ["The Beatles", "The"]);
+    assert_eq!(found(&network, "air"), ["Air", "Air Supply"]);
+}
+
+#[test]
+fn a_typo_goes_after_every_exact_name_and_start_of_a_name() {
     // Better known, but a worse match.
     let network = network(&[
-        named(1, "Brake", 500),
+        named(1, "Brake", 5000),
         named(2, "Drakeo", 100),
         named(3, "Drake", 1),
     ]);
 
-    assert_eq!(found(&network, "Drake"), ["Drake", "Drakeo", "Brake"]);
+    assert_eq!(found(&network, "Drake"), ["Drakeo", "Drake", "Brake"]);
 }
 
 #[test]
@@ -273,4 +287,35 @@ fn an_artist_without_connections_has_no_partner() {
 
     assert!(network.detail(1).unwrap().partner.is_none());
     assert!(network.detail(99).is_none());
+}
+
+#[test]
+fn under_three_letters_only_the_exact_name_is_found() {
+    let network = network(&[named(1, "U2", 10), named(2, "U2 Tribute", 900)]);
+
+    assert_eq!(found(&network, "U2"), ["U2"]);
+    assert!(found(&network, "U").is_empty());
+    assert_eq!(found(&network, "U2 "), ["U2"]);
+}
+
+#[test]
+fn under_four_letters_name_variations_dont_count() {
+    // Discogs has the London Symphony Orchestra credited as just "The".
+    let network = network(&[
+        Named {
+            id: 1,
+            name: "London Symphony Orchestra",
+            variations: &["The", "LSO"],
+            releases: 90000,
+        },
+        named(2, "The Beatles", 27000),
+        named(3, "LSO", 3),
+    ]);
+
+    assert_eq!(found(&network, "the"), ["The Beatles"]);
+    assert_eq!(found(&network, "lso"), ["LSO"]);
+    assert_eq!(
+        found(&network, "London Symphony"),
+        ["London Symphony Orchestra"]
+    );
 }

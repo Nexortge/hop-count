@@ -13,6 +13,7 @@ use std::path::Path;
 
 use graph::{ArtistNames, CreditedAs, DiscogsId, Evidence, NetworkBuilder};
 
+use crate::filters;
 use crate::raw::{RawArtist, RawRelease, read_raw_artists};
 
 /// Which artists are merged with their aliases.
@@ -217,7 +218,12 @@ impl<'a> ArtistsDump<'a> {
     }
 
     /// Adds an artist from the artists dump.
+    /// A placeholder (see [`filters::PLACEHOLDERS`]) is left out: nobody
+    /// worked with them, so there is nothing to find them for.
     pub fn add(&mut self, builder: &mut NetworkBuilder, artist: RawArtist) {
+        if filters::is_placeholder(artist.id) {
+            return;
+        }
         let name = display_name(&artist.name).to_owned();
         self.group_members
             .extend(artist.members.iter().map(|&member| GroupMember {

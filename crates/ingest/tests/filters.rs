@@ -91,6 +91,25 @@ fn a_placeholder_artist_is_connected_with_nobody() {
 }
 
 #[test]
+fn a_placeholder_artist_cannot_be_found() {
+    // Nobody worked with Traditional, so finding them leads nowhere.
+    let artists = r#"<artists>
+<artist><id>151641</id><name>Traditional</name><namevariations><name>Trad.</name></namevariations></artist>
+<artist><id>1</id><name>Singer</name></artist>
+</artists>"#;
+    let releases = r#"<releases>
+<release id="101"><artists><artist><id>151641</id><name>Traditional</name><join>,</join></artist><artist><id>1</id><name>Singer</name></artist></artists><title>Folk Songs</title>
+<tracklist><track><position>1</position><title>Scarborough Fair</title></track></tracklist></release>
+</releases>"#;
+
+    let (_, network) = build(artists, releases);
+
+    assert!(network.find_artists("Traditional").is_empty());
+    assert!(network.artist(151641).is_none());
+    assert_eq!(network.find_artists("Singer").len(), 1);
+}
+
+#[test]
 fn an_unofficial_release_makes_no_connections() {
     let artists = r#"<artists>
 <artist><id>1</id><name>Host</name></artist>

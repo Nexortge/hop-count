@@ -110,20 +110,23 @@ into memory, looks up the proof tracks of a path in
 another port.
 
 Finding an artist (`/api/artists?q=`) looks at every name an artist goes by:
-the name shown, aliases and name variations. Case,
-accents and punctuation don't matter ("beyonce" finds Beyoncé, "jay z"
-Jay-Z), and neither do one typo in three to five letters or two from six
-("Kendrik Lamar"). The exact name goes first, then names that start with
-what was typed, then names with typos; of equal matches, the artist with the
-most releases, where a match on a name variation counts a tenth of them
+the name shown, aliases and name variations. Case, accents and punctuation
+don't matter ("beyonce" finds Beyoncé, "jay z" Jay-Z), and neither do one
+typo in three to five letters or two from six ("Kendrik Lamar"). Exact
+names and names that start with what was typed go first, the best known
+first: the most releases, where an exact name counts ten times its releases
+("the" finds The Beatles, "air" finds AIR before Air Supply). Then names
+with typos. A match on a name variation counts a tenth of the releases
 (Discogs makes a variation of every way an artist was credited, mistakes
-included: "Drake" finds Drake before Pete Drake, and "Mozart" still finds
-Wolfgang Amadeus Mozart first). At most ten artists come back, each with a detail to tell
-namesakes apart: the number of releases they made music on (as main artist,
-or with a role that is not discarded: writers don't count), the first and
-last year of those (that of the master, so a reissue counts as the
-original), and the artist they made the most tracks with. The names are an
-FST in `network.bin`, searched with a Levenshtein automaton.
+included: "Drake" finds Drake before Pete Drake). Under three letters only
+the exact name counts ("U2"), and name variations only from four.
+Placeholders such as Anonymous can't be found. At most ten artists come
+back, each with a detail to tell namesakes apart: the number of releases
+they made music on (as main artist, or with a role that is not discarded:
+writers don't count), the first and last year of those (that of the
+master, so a reissue counts as the original), and the artist they made the
+most tracks with. The names are an FST in `network.bin`, searched with a
+Levenshtein automaton.
 
 A path is the fewest hops between two artists; of all paths that short, the
 strongest wins: the highest sum of tracks made together over its hops. The
