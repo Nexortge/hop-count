@@ -48,6 +48,10 @@ _Avoid_: example track, track
 A release not put out by the artist or the label, such as a bootleg or a leak. Doesn't count.
 _Avoid_: bootleg, illegal pressing
 
+**Placeholder**:
+An artist Discogs credits in place of an unknown, absent or anonymous one, such as Unknown Artist, No Artist, Traditional or Anonymous. Nobody worked with a placeholder: it makes no connections.
+_Avoid_: dummy artist, unknown
+
 **Namesakes**:
 Different artists with the same name, such as the two bands called Nirvana.
 _Avoid_: duplicate names, duplicates

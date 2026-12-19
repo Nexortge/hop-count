@@ -297,7 +297,8 @@ impl<'a> Rules<'a> {
     }
 
     /// The main artists of a track or release, with the part their join
-    /// gives them. Artists after a discard join are left out.
+    /// gives them. Artists after a discard join, and placeholders, are left
+    /// out.
     fn main_artists<'c>(&mut self, credits: &'c [RawCredit]) -> Vec<Credited<'c>> {
         let mut cast = Vec::new();
         let mut part = Some(Part::Main);
@@ -317,7 +318,9 @@ impl<'a> Rules<'a> {
                     JoinKind::Discard => part = None,
                 }
             }
-            if let Some(part) = part {
+            if let Some(part) = part
+                && !filters::is_placeholder(credit.artist)
+            {
                 cast.push(Credited::new(self.clusters, credit, part, credit_text));
             }
         }
@@ -325,9 +328,12 @@ impl<'a> Rules<'a> {
     }
 
     /// What the roles of an extra artist (a credit with a role) make of
-    /// them: one entry per role that counts.
+    /// them: one entry per role that counts; nothing for a placeholder.
     fn extra_artist<'c>(&mut self, credit: &'c RawCredit) -> Vec<Credited<'c>> {
         let mut cast = Vec::new();
+        if filters::is_placeholder(credit.artist) {
+            return cast;
+        }
         for role in split_roles(&credit.role) {
             let part = match self.table.role(role) {
                 Some(RoleKind::Feature) => Part::Guest,

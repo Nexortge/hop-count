@@ -60,6 +60,37 @@ fn a_various_artists_compilation_makes_no_connections() {
 }
 
 #[test]
+fn a_placeholder_artist_is_connected_with_nobody() {
+    // Discogs credits Unknown Artist (355), No Artist (118760) and
+    // Traditional (151641) like artists. The real artists next to them are
+    // still connected with each other.
+    let artists = r#"<artists>
+<artist><id>151641</id><name>Traditional</name></artist>
+<artist><id>1</id><name>Singer</name></artist>
+<artist><id>2</id><name>Guest</name></artist>
+<artist><id>3</id><name>Producer</name></artist>
+</artists>"#;
+    let releases = r#"<releases>
+<release id="100"><artists><artist><id>355</id><name>Unknown Artist</name></artist></artists><title>White Label</title>
+<tracklist><track><position>1</position><title>Untitled</title>
+<extraartists><artist><id>2</id><name>Guest</name><role>Featuring</role></artist></extraartists></track>
+</tracklist></release>
+<release id="101"><artists><artist><id>151641</id><name>Traditional</name><join>,</join></artist><artist><id>1</id><name>Singer</name></artist></artists><title>Folk Songs</title>
+<extraartists><artist><id>3</id><name>Producer</name><role>Producer</role></artist>
+<artist><id>118760</id><name>No Artist</name><role>Featuring</role></artist></extraartists>
+<tracklist><track><position>1</position><title>Scarborough Fair</title></track></tracklist></release>
+</releases>"#;
+
+    let (_, network) = build(artists, releases);
+
+    assert!(network.connection(355, 2).is_none());
+    assert!(network.connection(151641, 1).is_none());
+    assert!(network.connection(151641, 3).is_none());
+    assert!(network.connection(118760, 1).is_none());
+    assert!(network.connection(1, 3).is_some(), "the real artists");
+}
+
+#[test]
 fn an_unofficial_release_makes_no_connections() {
     let artists = r#"<artists>
 <artist><id>1</id><name>Host</name></artist>

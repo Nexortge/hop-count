@@ -11,6 +11,18 @@ use crate::roles::{base_role, split_roles};
 /// Discogs' artist id for Various Artists, the main artist of compilations.
 pub const VARIOUS: u32 = 194;
 
+/// Discogs' artists that stand in for an unknown or absent artist, or for
+/// no one in particular: Unknown Artist, No Artist, No Artist (2), Unknown,
+/// Traditional and Anonymous. They are credited like artists, but nobody
+/// worked with them.
+pub const PLACEHOLDERS: [u32; 6] = [355, 118760, 487572, 20327, 151641, 967691];
+
+/// Whether this artist is one of the [`PLACEHOLDERS`], who get no
+/// connections.
+pub fn is_placeholder(artist: u32) -> bool {
+    PLACEHOLDERS.contains(&artist)
+}
+
 /// The format description Discogs gives unofficial releases.
 pub const UNOFFICIAL: &str = "Unofficial Release";
 

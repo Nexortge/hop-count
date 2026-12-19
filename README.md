@@ -42,7 +42,9 @@ This runs both phases and writes the result to `data/build/`:
   the same real name in Discogs, or when one is named after the other's real
   name, and never with a group that has a member list.
   Left out: compilations of Various Artists, unofficial releases (bootlegs,
-  leaks), and on a classical release a composer who is a main artist there
+  leaks), placeholder artists (Unknown Artist, No Artist, Traditional,
+  Anonymous: they keep no connections, the real artists next to them do),
+  and on a classical release a composer who is a main artist there
   but only composed it (Mozart next to the orchestra). Discogs often leaves
   out the "Composed By" credit there, so phase B first counts, per artist,
   the classical releases they composed and those they performed on (played,
@@ -114,8 +116,8 @@ on the side with the smaller layer. There is no maximum number of hops. Besides
 the path, the answer gives the number of connections the search looked at
 (`checked`, each about once) and the names of up to twelve of the
 best-connected artists it reached (`visited`, each name once), for the search
-animation. On the real network (December dump) a search takes about 1 ms;
-the slowest of 150 sample searches took 9 ms.
+animation. On the real network (December dump) a search takes about 1 ms; in
+samples of 150 searches the slowest took 9 to 15 ms.
 
 ## Development
 
