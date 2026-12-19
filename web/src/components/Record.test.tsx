@@ -74,9 +74,9 @@ describe('the record', () => {
     const user = userEvent.setup()
     const gl = fakeRenderer()
     render(<Record />)
-    await user.click(screen.getByRole('button', { name: 'Hop Count, zet de plaat stil' }))
+    await user.click(screen.getByRole('button', { name: 'Hop Count, stop the record' }))
     expect(gl.last().spinning).toBe(false)
-    await user.click(screen.getByRole('button', { name: 'Hop Count, laat de plaat draaien' }))
+    await user.click(screen.getByRole('button', { name: 'Hop Count, let the record spin' }))
     expect(gl.last().spinning).toBe(true)
   })
 

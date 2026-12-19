@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import type { Artist, Link } from '../api'
-import { searchFromText } from '../text'
+import { useWords } from '../language'
 import { HopLink } from './HopLink'
 import { Portrait } from './Portrait'
 import { RelationLine } from './RelationLine'
@@ -28,10 +28,11 @@ export const NARROW_CHAIN =
  */
 export function PathChain({ artists, links, animate, onPick }: PathChainProps) {
   const last = Math.max(1, artists.length - 1)
+  const words = useWords()
   return (
     <div className="@container">
       <ol
-        aria-label="Pad"
+        aria-label={words.pathList}
         className={[
           NARROW_CHAIN,
           animate ? 'path-animate' : '',
@@ -70,6 +71,7 @@ type ChainArtistProps = {
 
 /** An artist in a chain: their portrait in the color of their place on the path, and their name. */
 export function ChainArtist({ artist, tone, onPick }: ChainArtistProps) {
+  const words = useWords()
   const content = (
     <>
       <Portrait name={artist.name} src={artist.image} tone={tone} />
@@ -79,7 +81,7 @@ export function ChainArtist({ artist, tone, onPick }: ChainArtistProps) {
     </>
   )
   if (!onPick) return <div className={`chain-artist ${ROW} items-center`}>{content}</div>
-  const label = searchFromText(artist.name)
+  const label = words.searchFrom(artist.name)
   return (
     <button
       type="button"

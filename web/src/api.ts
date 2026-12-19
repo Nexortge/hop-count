@@ -8,7 +8,7 @@ export type Artist = {
   image?: string
 }
 
-/** What tells namesakes apart, such as "actief 2006–2024 · 340 releases · o.a. met Rihanna". */
+/** What tells namesakes apart, such as "active 2006–2024 · 340 releases · with Rihanna and others". */
 export type ArtistDetail = {
   /** Number of releases the artist is credited on. */
   releases: number

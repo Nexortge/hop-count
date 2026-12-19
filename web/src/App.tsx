@@ -10,7 +10,9 @@ import { RelationKey } from './components/RelationKey'
 import { RESULT_GRID, RESULT_SIDE } from './components/layout'
 import { SearchAnimation, type SearchAnswer } from './components/SearchAnimation'
 import { reducedMotion } from './motion'
-import { HOME, NOT_FOUND, SERVER_ERROR, TWO_DIFFERENT, pathAnnouncement, whichText } from './text'
+import { LanguageSwitch } from './components/LanguageSwitch'
+import { useDocumentLanguage, useWords } from './language'
+import type { Words } from './text'
 
 /**
  * One artist field: what was typed, the suggestions, the text those
@@ -42,7 +44,8 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   const to = useArtistField(api)
   const [result, setResult] = useState<Result | null>(null)
   const [search, setSearch] = useState<Search | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  /** The server gave no answer to the last search. */
+  const [failed, setFailed] = useState(false)
   /** The start screen lasts until the first search, and comes back through the heading. */
   const [start, setStart] = useState(true)
   /** The record flies from the start screen to the result; later searches leave it where it is. */
@@ -50,6 +53,8 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   const toInput = useRef<HTMLInputElement>(null)
   const searches = useRef(0)
   const glide = useGlide()
+  const words = useWords()
+  useDocumentLanguage()
 
   const loading = search !== null
   const ready = !!(from.field.artist && to.field.artist && from.field.artist.id !== to.field.artist.id)
@@ -63,14 +68,14 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
     setStart(false)
     setSearch({ id: mine, from: a, to: b })
     setResult(null)
-    setError(null)
+    setFailed(false)
     let response: PathResponse
     try {
       response = await api.findPath(a.id, b.id)
     } catch {
       if (mine === searches.current) {
         setSearch(null)
-        setError(SERVER_ERROR)
+        setFailed(true)
       }
       return
     }
@@ -95,7 +100,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
     to.reset()
     setResult(null)
     setSearch(null)
-    setError(null)
+    setFailed(false)
   }
 
   function swap() {
@@ -135,18 +140,18 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
       <Header ref={header} start={start} onHome={home} />
       <PathSearch
         from={from.props}
-        to={{ ...to.props, note: to.props.note ?? (same ? TWO_DIFFERENT : undefined), inputRef: toInput }}
+        to={{ ...to.props, note: to.props.note ?? (same ? words.twoDifferent : undefined), inputRef: toInput }}
         disabled={!ready}
         loading={loading}
         onSubmit={() => from.field.artist && to.field.artist && findPath(from.field.artist, to.field.artist)}
         onSwap={swap}
       />
       <p role="status" className="sr-only">
-        {announcement(loading, result)}
+        {announcement(words, loading, result)}
       </p>
-      {error && (
+      {failed && (
         <p role="alert" className="type-body text-ink-muted">
-          {error}
+          {words.serverError}
         </p>
       )}
       {search && (
@@ -164,12 +169,12 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
   )
 }
 
-function announcement(loading: boolean, result: Result | null) {
-  if (loading) return 'Zoeken…'
+function announcement(words: Words, loading: boolean, result: Result | null) {
+  if (loading) return words.searching
   if (!result) return ''
   const { response, from, to } = result
-  if ('noPath' in response) return 'Geen pad gevonden'
-  return pathAnnouncement(response.links.length, from.name, to.name)
+  if ('noPath' in response) return words.noPath
+  return words.pathAnnouncement(response.links.length, from.name, to.name)
 }
 
 type ResultViewProps = {
@@ -180,9 +185,10 @@ type ResultViewProps = {
 
 function ResultView({ result, onRetry, onPick }: ResultViewProps) {
   const { response } = result
+  const words = useWords()
   return (
     <section
-      aria-label="Resultaat"
+      aria-label={words.result}
       className={`pop ${RESULT_GRID}`}
     >
       {'noPath' in response ? (
@@ -204,7 +210,7 @@ function ResultView({ result, onRetry, onPick }: ResultViewProps) {
 }
 
 function DataSource() {
-  return <p className="type-meta text-ink-muted">Data van Discogs</p>
+  return <p className="type-meta text-ink-muted">{useWords().dataSource}</p>
 }
 
 type RecordPlace = 'start' | 'result' | 'away'
@@ -261,13 +267,14 @@ type HeaderProps = { ref: RefObject<HTMLElement | null>; start: boolean; onHome:
  */
 function Header({ ref, start, onHome }: HeaderProps) {
   useSlidingWords(ref, start)
+  const words = useWords()
   return (
     <header ref={ref} className={`heading${start ? ' start' : ''}`}>
       <h1 className="type-title">
         {start && <span className="sr-only">Hop Count</span>}
         <button
           type="button"
-          aria-label={HOME}
+          aria-label={words.home}
           aria-hidden={start || undefined}
           tabIndex={start ? -1 : undefined}
           disabled={start}
@@ -282,6 +289,7 @@ function Header({ ref, start, onHome }: HeaderProps) {
           </span>
         </button>
       </h1>
+      <LanguageSwitch className="language-switch absolute right-0 z-[2]" />
       <p className="heading-name" aria-hidden>
         <span className="word">Hop</span>
         <span className="word">Count</span>
@@ -323,6 +331,7 @@ function useSlidingWords(header: RefObject<HTMLElement | null>, start: boolean) 
 function useArtistField(api: HopCountApi) {
   const [field, setField] = useState<Field>(EMPTY)
   const latest = useRef(0)
+  const words = useWords()
 
   async function suggest(text: string) {
     const mine = ++latest.current
@@ -355,7 +364,7 @@ function useArtistField(api: HopCountApi) {
       value: field.text,
       options: field.artist ? [] : choosing ? namesakes : field.options,
       keepOpen: choosing,
-      note: choosing ? whichText(namesakes[0].name) : notFound(field) ? NOT_FOUND : undefined,
+      note: choosing ? words.whichNamesake(namesakes[0].name) : notFound(field) ? words.notFound : undefined,
       onChange: (text: string) => void suggest(text),
       onSelect: choose,
     },

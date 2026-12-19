@@ -1,17 +1,17 @@
 import { useId, useState, type KeyboardEvent, type Ref } from 'react'
 import type { Artist } from '../api'
-import { detailText } from '../text'
+import { useWords } from '../language'
 import { Portrait } from './Portrait'
 
 export type ArtistFieldProps = {
-  /** "van" or "naar". */
+  /** "from" or "to". */
   label: string
   value: string
   /** Suggestions for what was typed, the best first. */
   options: Artist[]
   onChange: (text: string) => void
   onSelect: (artist: Artist) => void
-  /** A message under the field, such as "Niet gevonden in Discogs". */
+  /** A message under the field, such as "Not found in Discogs". */
   note?: string
   /** Keep the list open, also without focus, until Escape: for the choice between namesakes. */
   keepOpen?: boolean
@@ -26,6 +26,7 @@ export type ArtistFieldProps = {
 export function ArtistField(props: ArtistFieldProps) {
   const { label, value, options, onChange, onSelect, note, keepOpen, inputRef, className } = props
   const id = useId()
+  const words = useWords()
   const [open, setOpen] = useState(false)
   /** Escape closes the list, also one that is kept open; typing opens it again. */
   const [closed, setClosed] = useState(false)
@@ -67,7 +68,7 @@ export function ArtistField(props: ArtistFieldProps) {
           autoComplete="off"
           spellCheck={false}
           value={value}
-          placeholder="Artiest"
+          placeholder={words.artistPlaceholder}
           aria-expanded={shown}
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
@@ -112,7 +113,7 @@ export function ArtistField(props: ArtistFieldProps) {
               <Portrait name={artist.name} src={artist.image} size="sm" onSurface />
               <div className="min-w-0">
                 <p className="type-name-sm">{artist.name}</p>
-                <p className="type-meta text-ink-muted">{detailText(artist.detail)}</p>
+                <p className="type-meta text-ink-muted">{words.detail(artist.detail)}</p>
               </div>
             </li>
           ))}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from '../motion'
-import { recordText } from '../text'
+import { useWords } from '../language'
 import { RecordLogo } from './RecordLogo'
 import { startRecord, type RecordRenderer } from './record-gl'
 
@@ -24,6 +24,7 @@ export function Record({ sign = '', away = false }: RecordProps) {
   const [paused, setPaused] = useState(false)
   const [inView, setInView] = useState(true)
   const calm = useReducedMotion()
+  const words = useWords()
 
   useEffect(() => {
     if (!canvas.current) return
@@ -59,7 +60,7 @@ export function Record({ sign = '', away = false }: RecordProps) {
   return (
     <button
       type="button"
-      aria-label={recordText(paused)}
+      aria-label={words.recordLabel(paused)}
       onClick={() => setPaused((now) => !now)}
       className="relative block aspect-square w-full cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ink"
     >

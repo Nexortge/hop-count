@@ -1,62 +1,148 @@
-// The Dutch words of the page, in one place for the language button (ticket 15).
+// The words of the page, in one place per language. The data from Discogs
+// (names, titles, albums, credits) stays as it is in every language.
 import type { ArtistDetail, LinkType } from './api'
 
-export const LINK_TYPE_WORDS: Record<LinkType, string> = {
-  feature: 'feature',
-  production: 'productie',
-  member: 'bandlid',
+/** The languages of the page, in the order of the language switch. */
+export const LANGUAGES = ['nl', 'en'] as const
+
+export type Language = (typeof LANGUAGES)[number]
+
+export type Words = {
+  /** The language's own name, for the language switch. */
+  name: string
+  /** The language switch as a whole. */
+  languageSwitch: string
+  linkType: Record<LinkType, string>
+  /** Such as "8,577". */
+  count: (n: number) => string
+  hops: (hops: number) => string
+  /** Such as "8,577 connections searched". */
+  checked: (checked: number) => string
+  /** Under the number that counts up while the search runs. */
+  counting: string
+  /** Such as "+7 other tracks". */
+  others: (others: number) => string
+  /** The name of the Genius search for a proof track, such as "Poetic Justice on Genius". */
+  geniusLabel: (title: string) => string
+  /** A member who made no track with their group, such as "member of Nirvana". */
+  memberOf: (group: string) => string
+  /** The name an artist is credited under, such as "as Viktor Vaughn". */
+  creditedAs: (name: string) => string
+  /** What a screen reader says about a path, such as "3 hops from Drake to Nirvana". */
+  pathAnnouncement: (hops: number, from: string, to: string) => string
+  /** Such as "active 2006–2024 · 340 releases · with Rihanna and others". */
+  detail: (detail: ArtistDetail) => string
+  /** The choice between namesakes, such as "Which Nirvana?". */
+  whichNamesake: (name: string) => string
+  notFound: string
+  twoDifferent: string
+  /** On an artist in the path: search again from them. */
+  searchFrom: (name: string) => string
+  legend: string
+  serverError: string
+  /** The record: clicking it stops it, or lets it spin again. */
+  recordLabel: (paused: boolean) => string
+  home: string
+  from: string
+  to: string
+  artistPlaceholder: string
+  swap: string
+  findPath: string
+  searching: string
+  result: string
+  pathList: string
+  noPath: string
+  otherArtist: string
+  dataSource: string
 }
 
-/** Such as "8.577". */
-export const formatCount = (n: number) => n.toLocaleString('nl-NL')
-
-export const hopsWord = (hops: number) => (hops === 1 ? 'hop' : 'hops')
-
-/** Such as "8.577 verbindingen doorzocht". */
-export const checkedText = (checked: number) =>
-  `${formatCount(checked)} ${checked === 1 ? 'verbinding' : 'verbindingen'} doorzocht`
-
-/** Under the number that counts up while the search runs. */
-export const COUNTING_WORDS = 'verbindingen doorzocht'
-
-/** Such as "+7 andere nummers". */
-export const othersText = (others: number) =>
-  `+${formatCount(others)} ${others === 1 ? 'ander nummer' : 'andere nummers'}`
-
-/** The name of the Genius search for a proof track, such as "Poetic Justice op Genius". */
-export const geniusLabel = (title: string) => `${title} op Genius`
-
-/** What a screen reader says about a path, such as "3 hops van Drake naar Nirvana". */
-export const pathAnnouncement = (hops: number, from: string, to: string) =>
-  `${hops} ${hopsWord(hops)} van ${from} naar ${to}`
-
-/** Such as "actief 2006–2024 · 340 releases · o.a. met Rihanna". */
-export function detailText({ releases, from, to, partner }: ArtistDetail) {
-  const parts = []
-  if (from !== undefined && to !== undefined) {
-    parts.push(from === to ? `actief ${from}` : `actief ${from}–${to}`)
+/** The detail line of an artist, such as "active 2006–2024 · 340 releases · with Rihanna and others". */
+function detailWith(active: string, releases: (n: number) => string, partner: (name: string) => string) {
+  return ({ releases: n, from, to, partner: name }: ArtistDetail) => {
+    const parts = []
+    if (from !== undefined && to !== undefined) parts.push(`${active} ${from === to ? from : `${from}–${to}`}`)
+    parts.push(releases(n))
+    if (name) parts.push(partner(name))
+    return parts.join(' · ')
   }
-  parts.push(`${formatCount(releases)} ${releases === 1 ? 'release' : 'releases'}`)
-  if (partner) parts.push(`o.a. met ${partner}`)
-  return parts.join(' · ')
 }
 
-/** The choice between namesakes, such as "Welke Nirvana?". */
-export const whichText = (name: string) => `Welke ${name}?`
+const enCount = (n: number) => n.toLocaleString('en-US')
+const nlCount = (n: number) => n.toLocaleString('nl-NL')
+const hopsWord = (hops: number) => (hops === 1 ? 'hop' : 'hops')
 
-export const NOT_FOUND = 'Niet gevonden in Discogs'
+const EN: Words = {
+  name: 'English',
+  languageSwitch: 'Language',
+  linkType: { feature: 'feature', production: 'production', member: 'member' },
+  count: enCount,
+  hops: hopsWord,
+  checked: (n) => `${enCount(n)} ${n === 1 ? 'connection' : 'connections'} searched`,
+  counting: 'connections searched',
+  others: (n) => `+${enCount(n)} ${n === 1 ? 'other track' : 'other tracks'}`,
+  geniusLabel: (title) => `${title} on Genius`,
+  memberOf: (group) => `member of ${group}`,
+  creditedAs: (name) => `as ${name}`,
+  pathAnnouncement: (hops, from, to) => `${hops} ${hopsWord(hops)} from ${from} to ${to}`,
+  detail: detailWith(
+    'active',
+    (n) => `${enCount(n)} ${n === 1 ? 'release' : 'releases'}`,
+    (name) => `with ${name} and others`,
+  ),
+  whichNamesake: (name) => `Which ${name}?`,
+  notFound: 'Not found in Discogs',
+  twoDifferent: 'Choose two different artists.',
+  searchFrom: (name) => `Search from ${name}`,
+  legend: 'legend',
+  serverError: 'The server did not answer. Please try again.',
+  recordLabel: (paused) => (paused ? 'Hop Count, let the record spin' : 'Hop Count, stop the record'),
+  home: 'Hop Count, back to the start',
+  from: 'from',
+  to: 'to',
+  artistPlaceholder: 'Artist',
+  swap: 'Swap from and to',
+  findPath: 'Find path',
+  searching: 'Searching…',
+  result: 'Result',
+  pathList: 'Path',
+  noPath: 'No path found',
+  otherArtist: 'Choose another artist',
+  dataSource: 'Data from Discogs',
+}
 
-export const TWO_DIFFERENT = 'Kies twee verschillende artiesten.'
+const NL: Words = {
+  name: 'Nederlands',
+  languageSwitch: 'Taal',
+  linkType: { feature: 'feature', production: 'productie', member: 'bandlid' },
+  count: nlCount,
+  hops: hopsWord,
+  checked: (n) => `${nlCount(n)} ${n === 1 ? 'verbinding' : 'verbindingen'} doorzocht`,
+  counting: 'verbindingen doorzocht',
+  others: (n) => `+${nlCount(n)} ${n === 1 ? 'ander nummer' : 'andere nummers'}`,
+  geniusLabel: (title) => `${title} op Genius`,
+  memberOf: (group) => `lid van ${group}`,
+  creditedAs: (name) => `als ${name}`,
+  pathAnnouncement: (hops, from, to) => `${hops} ${hopsWord(hops)} van ${from} naar ${to}`,
+  detail: detailWith('actief', (n) => `${nlCount(n)} ${n === 1 ? 'release' : 'releases'}`, (name) => `o.a. met ${name}`),
+  whichNamesake: (name) => `Welke ${name}?`,
+  notFound: 'Niet gevonden in Discogs',
+  twoDifferent: 'Kies twee verschillende artiesten.',
+  searchFrom: (name) => `Zoek vanaf ${name}`,
+  legend: 'legenda',
+  serverError: 'De server gaf geen antwoord. Probeer het opnieuw.',
+  recordLabel: (paused) => (paused ? 'Hop Count, laat de plaat draaien' : 'Hop Count, zet de plaat stil'),
+  home: 'Hop Count, terug naar het begin',
+  from: 'van',
+  to: 'naar',
+  artistPlaceholder: 'Artiest',
+  swap: 'Wissel van en naar om',
+  findPath: 'Zoek pad',
+  searching: 'Zoeken…',
+  result: 'Resultaat',
+  pathList: 'Pad',
+  noPath: 'Geen pad gevonden',
+  otherArtist: 'Kies een andere artiest',
+  dataSource: 'Data van Discogs',
+}
 
-/** On an artist in the path: search again from them. */
-export const searchFromText = (name: string) => `Zoek vanaf ${name}`
-
-export const LEGEND = 'legenda'
-
-export const SERVER_ERROR = 'De server gaf geen antwoord. Probeer het opnieuw.'
-
-/** The record: clicking it stops it, or lets it spin again. */
-export const recordText = (paused: boolean) =>
-  paused ? 'Hop Count, laat de plaat draaien' : 'Hop Count, zet de plaat stil'
-
-export const HOME = 'Hop Count, terug naar het begin'
+export const WORDS: Record<Language, Words> = { en: EN, nl: NL }

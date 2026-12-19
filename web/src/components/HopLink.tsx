@@ -1,5 +1,5 @@
 import type { CreditLine, Link } from '../api'
-import { LINK_TYPE_WORDS, geniusLabel, othersText } from '../text'
+import { useWords } from '../language'
 import { AlbumCover } from './Portrait'
 
 type HopLinkProps = {
@@ -10,14 +10,15 @@ type HopLinkProps = {
 
 /** One hop: the kind of connection and the proof track, with its credits, album and year. */
 export function HopLink({ link, groupOnly }: HopLinkProps) {
+  const words = useWords()
   const albumAndYear = [link.album, link.year].filter((part) => part !== undefined && part !== '').join(' · ')
   return (
     <div className="hop-link flex min-w-0 items-start gap-4">
       <AlbumCover src={link.cover} />
       <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
-        <p className="type-relation mb-1 text-ink-muted">{LINK_TYPE_WORDS[link.type]}</p>
+        <p className="type-relation mb-1 text-ink-muted">{words.linkType[link.type]}</p>
         {groupOnly ? (
-          <p className="type-title">lid van {link.title}</p>
+          <p className="type-title">{words.memberOf(link.title)}</p>
         ) : (
           <>
             <p className="type-title">
@@ -25,7 +26,7 @@ export function HopLink({ link, groupOnly }: HopLinkProps) {
                 href={geniusSearchUrl(link)}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={geniusLabel(link.title)}
+                aria-label={words.geniusLabel(link.title)}
                 className="underline-offset-4 decoration-1 hover:underline"
               >
                 {link.title}
@@ -39,8 +40,8 @@ export function HopLink({ link, groupOnly }: HopLinkProps) {
             {albumAndYear && <p className="type-meta text-ink-muted">{albumAndYear}</p>}
           </>
         )}
-        {link.as && <p className="type-meta text-ink-muted">als {link.as}</p>}
-        {link.others > 0 && <p className="type-meta">{othersText(link.others)}</p>}
+        {link.as && <p className="type-meta text-ink-muted">{words.creditedAs(link.as)}</p>}
+        {link.others > 0 && <p className="type-meta">{words.others(link.others)}</p>}
       </div>
     </div>
   )

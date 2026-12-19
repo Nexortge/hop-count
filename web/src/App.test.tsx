@@ -1,10 +1,10 @@
 // Seam 2: the web page against a fake API with fixed answers.
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Artist, HopCountApi, PathResponse } from './api'
 import { App } from './App'
-import { detailText } from './text'
+import { WORDS, type Words } from './text'
 
 const artist = (id: number, name: string, releases = 100): Artist => ({
   id,
@@ -19,7 +19,11 @@ const GROHL = artist(4, 'Dave Grohl')
 const NIRVANA = artist(5, 'Nirvana')
 const VERA = artist(6, 'Vera Lindhout', 1)
 /** The other Nirvana: a namesake. */
-const NIRVANA_UK: Artist = { id: 7, name: 'Nirvana', detail: { releases: 60, from: 1967, to: 1972 } }
+const NIRVANA_UK: Artist = {
+  id: 7,
+  name: 'Nirvana',
+  detail: { releases: 60, from: 1967, to: 1972, partner: 'Patrick Campbell-Lyons' },
+}
 const ARTISTS = [DRAKE, KENDRICK, DOOM, GROHL, NIRVANA, VERA, NIRVANA_UK]
 
 /** A fake server: finds artists by the start of their name, and answers paths from a table. */
@@ -87,68 +91,69 @@ function renderApp(api: HopCountApi, searchTime = 0) {
 
 type User = ReturnType<typeof userEvent.setup>
 
-async function choose(user: User, field: 'van' | 'naar', who: Artist) {
+/** Chooses an artist in the field with this label, such as "from"; in another language, give its words. */
+async function choose(user: User, field: string, who: Artist, words: Words = WORDS.en) {
   const input = screen.getByRole('combobox', { name: field })
   await user.clear(input)
   await user.type(input, who.name)
   // Namesakes share a name: the detail line tells them apart.
   const options = await screen.findAllByRole('option')
   const option = options.find(
-    (o) => within(o).queryByText(who.name) && within(o).queryByText(detailText(who.detail)),
+    (o) => within(o).queryByText(who.name) && within(o).queryByText(words.detail(who.detail)),
   )
   if (!option) throw new Error(`no option for ${who.name}`)
   await user.click(option)
 }
 
-async function search(user: User, from: Artist, to: Artist) {
-  await choose(user, 'van', from)
-  await choose(user, 'naar', to)
-  await user.click(screen.getByRole('button', { name: 'Zoek pad' }))
+async function search(user: User, from: Artist, to: Artist, words: Words = WORDS.en) {
+  await choose(user, words.from, from, words)
+  await choose(user, words.to, to, words)
+  await user.click(screen.getByRole('button', { name: words.findPath }))
 }
 
 describe('the start screen', () => {
   it('shows the name, the search and where the data comes from', () => {
     renderApp(fakeApi({}))
     expect(screen.getByRole('heading', { name: /Hop Count/ })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'van' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'naar' })).toBeInTheDocument()
-    expect(screen.getByText('Data van Discogs')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'from' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'to' })).toBeInTheDocument()
+    expect(screen.getByText('Data from Discogs')).toBeInTheDocument()
   })
 
   it('only searches once both artists are chosen', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    const button = screen.getByRole('button', { name: 'Zoek pad' })
+    const button = screen.getByRole('button', { name: 'Find path' })
     expect(button).toBeDisabled()
-    await choose(user, 'van', DRAKE)
+    await choose(user, 'from', DRAKE)
     expect(button).toBeDisabled()
-    await choose(user, 'naar', KENDRICK)
+    await choose(user, 'to', KENDRICK)
     expect(button).toBeEnabled()
   })
 
   it('shows the detail line of each suggestion', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    await user.type(screen.getByRole('combobox', { name: 'van' }), 'Dra')
+    await user.type(screen.getByRole('combobox', { name: 'from' }), 'Dra')
     const option = await screen.findByRole('option', { name: /^Drake/ })
-    expect(option).toHaveTextContent('actief 2000–2024 · 340 releases')
+    expect(option).toHaveTextContent('active 2000–2024 · 340 releases')
   })
 
   it('shows where the data comes from only while both fields are empty', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    await user.type(screen.getByRole('combobox', { name: 'van' }), 'Dra')
-    expect(screen.queryByText('Data van Discogs')).not.toBeInTheDocument()
+    await user.type(screen.getByRole('combobox', { name: 'from' }), 'Dra')
+    expect(screen.queryByText('Data from Discogs')).not.toBeInTheDocument()
   })
 
   it('swaps from and to', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    await choose(user, 'van', DRAKE)
-    await choose(user, 'naar', KENDRICK)
-    await user.click(screen.getByRole('button', { name: 'Wissel van en naar om' }))
-    expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Kendrick Lamar')
-    expect(screen.getByRole('combobox', { name: 'naar' })).toHaveValue('Drake')
+    await choose(user, 'from', DRAKE)
+    await choose(user, 'to', KENDRICK)
+    await user.click(screen.getByRole('button', { name: 'Swap from and to' }))
+    expect(screen.getByRole('combobox', { name: 'from' })).toHaveValue('Kendrick Lamar')
+    expect(screen.getByRole('combobox', { name: 'to' })).toHaveValue('Drake')
   })
 })
 
@@ -157,17 +162,17 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
-    expect(await screen.findByText('1 hop van Drake naar Kendrick Lamar')).toBeInTheDocument()
+    expect(await screen.findByText('1 hop from Drake to Kendrick Lamar')).toBeInTheDocument()
   })
 
   it('shows the number of hops, the artists and the proof track of each hop', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
-    const result = await screen.findByRole('region', { name: 'Resultaat' })
+    const result = await screen.findByRole('region', { name: 'Result' })
     expect(within(result).getByRole('heading', { name: '1 hop' })).toBeInTheDocument()
-    expect(within(result).getByText('214 verbindingen doorzocht')).toBeInTheDocument()
-    const chain = within(result).getByRole('list', { name: 'Pad' })
+    expect(within(result).getByText('214 connections searched')).toBeInTheDocument()
+    const chain = within(result).getByRole('list', { name: 'Path' })
     const rows = within(chain).getAllByRole('listitem')
     expect(rows).toHaveLength(3)
     expect(within(rows[0]).getByText('Drake')).toBeInTheDocument()
@@ -177,31 +182,31 @@ describe('a path', () => {
     expect(hop).toHaveTextContent('feature')
     expect(hop).toHaveTextContent('Featuring: Drake')
     expect(hop).toHaveTextContent('Good Kid, M.A.A.d City · 2012')
-    expect(hop).toHaveTextContent('+7 andere nummers')
+    expect(hop).toHaveTextContent('+7 other tracks')
   })
 
   it('names each kind of connection, the alias and a group without a shared track', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
-    const result = await screen.findByRole('region', { name: 'Resultaat' })
+    const result = await screen.findByRole('region', { name: 'Result' })
     expect(within(result).getByRole('heading', { name: '3 hops' })).toBeInTheDocument()
-    expect(within(result).getByText('12.413 verbindingen doorzocht')).toBeInTheDocument()
+    expect(within(result).getByText('12,413 connections searched')).toBeInTheDocument()
     const [, production, , feature, , member] = within(result).getAllByRole('listitem')
-    expect(production).toHaveTextContent('productie')
-    expect(production).toHaveTextContent('als Viktor Vaughn')
-    expect(production).toHaveTextContent('+1 ander nummer')
+    expect(production).toHaveTextContent('production')
+    expect(production).toHaveTextContent('as Viktor Vaughn')
+    expect(production).toHaveTextContent('+1 other track')
     expect(feature).toHaveTextContent('feature')
-    expect(feature).not.toHaveTextContent('ander')
-    expect(member).toHaveTextContent('bandlid')
-    expect(member).toHaveTextContent('lid van Nirvana')
+    expect(feature).not.toHaveTextContent('other')
+    expect(member).toHaveTextContent('member')
+    expect(member).toHaveTextContent('member of Nirvana')
   })
 
   it('shows the credits under the title, a line per role', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
-    const title = (await screen.findByRole('link', { name: 'Poetic Justice op Genius' })).closest('p')!
+    const title = (await screen.findByRole('link', { name: 'Poetic Justice on Genius' })).closest('p')!
     const credits = title.nextElementSibling!
     expect(credits.textContent).toBe('Kendrick Lamar\nFeaturing: Drake')
     expect(credits).toHaveClass('whitespace-pre-line')
@@ -212,7 +217,7 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': bare }))
     await search(user, DRAKE, KENDRICK)
-    const title = (await screen.findByRole('link', { name: 'Poetic Justice op Genius' })).closest('p')!
+    const title = (await screen.findByRole('link', { name: 'Poetic Justice on Genius' })).closest('p')!
     expect(title.nextElementSibling).toHaveTextContent(/^Good Kid, M\.A\.A\.d City · 2012$/)
   })
 
@@ -220,7 +225,7 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
-    const link = await screen.findByRole('link', { name: 'Poetic Justice op Genius' })
+    const link = await screen.findByRole('link', { name: 'Poetic Justice on Genius' })
     expect(link).toHaveTextContent('Poetic Justice')
     expect(link).toHaveAttribute('href', 'https://genius.com/search?q=Kendrick%20Lamar%20Poetic%20Justice')
     expect(link).toHaveAttribute('target', '_blank')
@@ -236,7 +241,7 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': odd }))
     await search(user, DRAKE, KENDRICK)
-    const link = await screen.findByRole('link', { name: `${title} op Genius` })
+    const link = await screen.findByRole('link', { name: `${title} on Genius` })
     const url = new URL(link.getAttribute('href')!)
     expect(url.origin + url.pathname).toBe('https://genius.com/search')
     expect([...url.searchParams.keys()]).toEqual(['q'])
@@ -247,7 +252,7 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
-    const duet = await screen.findByRole('link', { name: 'A Duet op Genius' })
+    const duet = await screen.findByRole('link', { name: 'A Duet on Genius' })
     expect(new URL(duet.getAttribute('href')!).searchParams.get('q')).toBe('Kendrick Lamar A Duet')
   })
 
@@ -259,7 +264,7 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': noMain }))
     await search(user, DRAKE, KENDRICK)
-    const link = await screen.findByRole('link', { name: 'Poetic Justice op Genius' })
+    const link = await screen.findByRole('link', { name: 'Poetic Justice on Genius' })
     expect(new URL(link.getAttribute('href')!).searchParams.get('q')).toBe('Poetic Justice')
   })
 
@@ -279,8 +284,8 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '3-5': albumProof }))
     await search(user, DOOM, NIRVANA)
-    const result = await screen.findByRole('region', { name: 'Resultaat' })
-    const album = within(result).getByRole('link', { name: 'Madvillainy op Genius' })
+    const result = await screen.findByRole('region', { name: 'Result' })
+    const album = within(result).getByRole('link', { name: 'Madvillainy on Genius' })
     expect(new URL(album.getAttribute('href')!).searchParams.get('q')).toBe('Madvillain Madvillainy')
     const [, , , , , member] = within(result).getAllByRole('listitem')
     expect(within(member).queryByRole('link')).not.toBeInTheDocument()
@@ -290,8 +295,8 @@ describe('a path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
-    const result = await screen.findByRole('region', { name: 'Resultaat' })
-    expect(within(result).getByText('Data van Discogs')).toBeInTheDocument()
+    const result = await screen.findByRole('region', { name: 'Result' })
+    expect(within(result).getByText('Data from Discogs')).toBeInTheDocument()
   })
 })
 
@@ -300,27 +305,27 @@ describe('no path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-6': NO_PATH }))
     await search(user, DRAKE, VERA)
-    const result = await screen.findByRole('region', { name: 'Resultaat' })
-    expect(within(result).getByRole('heading', { name: 'Geen pad gevonden' })).toBeInTheDocument()
+    const result = await screen.findByRole('region', { name: 'Result' })
+    expect(within(result).getByRole('heading', { name: 'No path found' })).toBeInTheDocument()
     expect(within(result).getByText('Drake')).toBeInTheDocument()
     expect(within(result).getByText('Vera Lindhout')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Geen pad gevonden')
+    expect(screen.getByRole('status')).toHaveTextContent('No path found')
   })
 
   it('lets you choose another artist', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-6': NO_PATH, '1-2': ONE_HOP }))
     await search(user, DRAKE, VERA)
-    await user.click(await screen.findByRole('button', { name: 'Kies een andere artiest' }))
+    await user.click(await screen.findByRole('button', { name: 'Choose another artist' }))
 
-    const to = screen.getByRole('combobox', { name: 'naar' })
+    const to = screen.getByRole('combobox', { name: 'to' })
     expect(to).toHaveValue('')
     expect(to).toHaveFocus()
-    expect(screen.queryByText('Geen pad gevonden')).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Drake')
+    expect(screen.queryByText('No path found')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'from' })).toHaveValue('Drake')
 
-    await choose(user, 'naar', KENDRICK)
-    await user.click(screen.getByRole('button', { name: 'Zoek pad' }))
+    await choose(user, 'to', KENDRICK)
+    await user.click(screen.getByRole('button', { name: 'Find path' }))
     expect(await screen.findByRole('heading', { name: '1 hop' })).toBeInTheDocument()
   })
 
@@ -328,8 +333,8 @@ describe('no path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-6': NO_PATH }))
     await search(user, DRAKE, VERA)
-    await user.click(await screen.findByRole('button', { name: 'Kies een andere artiest' }))
-    expect(screen.getByRole('button', { name: 'Hop Count, terug naar het begin' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Choose another artist' }))
+    expect(screen.getByRole('button', { name: 'Hop Count, back to the start' })).toBeInTheDocument()
   })
 })
 
@@ -338,11 +343,11 @@ describe('the heading', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
-    await user.click(await screen.findByRole('button', { name: 'Hop Count, terug naar het begin' }))
-    expect(screen.queryByRole('region', { name: 'Resultaat' })).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('')
-    expect(screen.getByRole('combobox', { name: 'naar' })).toHaveValue('')
-    expect(screen.getByText('Data van Discogs')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Hop Count, back to the start' }))
+    expect(screen.queryByRole('region', { name: 'Result' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'from' })).toHaveValue('')
+    expect(screen.getByRole('combobox', { name: 'to' })).toHaveValue('')
+    expect(screen.getByText('Data from Discogs')).toBeInTheDocument()
   })
 })
 
@@ -350,13 +355,13 @@ describe('choosing an artist', () => {
   it('asks which one is meant when namesakes share the name', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    const to = screen.getByRole('combobox', { name: 'naar' })
+    const to = screen.getByRole('combobox', { name: 'to' })
     await user.type(to, 'Nirvana')
-    expect(await screen.findByText('Welke Nirvana?')).toBeInTheDocument()
+    expect(await screen.findByText('Which Nirvana?')).toBeInTheDocument()
     const options = screen.getAllByRole('option')
     expect(options).toHaveLength(2)
-    expect(options[0]).toHaveTextContent(detailText(NIRVANA.detail))
-    expect(options[1]).toHaveTextContent(detailText(NIRVANA_UK.detail))
+    expect(options[0]).toHaveTextContent(WORDS.en.detail(NIRVANA.detail))
+    expect(options[1]).toHaveTextContent(WORDS.en.detail(NIRVANA_UK.detail))
 
     // The choice stays open, also when the field loses focus.
     await user.tab()
@@ -371,44 +376,44 @@ describe('choosing an artist', () => {
 
     await user.click(screen.getAllByRole('option')[1])
     expect(to).toHaveValue('Nirvana')
-    expect(screen.queryByText('Welke Nirvana?')).not.toBeInTheDocument()
-    await choose(user, 'van', DRAKE)
-    expect(screen.getByRole('button', { name: 'Zoek pad' })).toBeEnabled()
+    expect(screen.queryByText('Which Nirvana?')).not.toBeInTheDocument()
+    await choose(user, 'from', DRAKE)
+    expect(screen.getByRole('button', { name: 'Find path' })).toBeEnabled()
   })
 
   it('says when a name is not in Discogs', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    const from = screen.getByRole('combobox', { name: 'van' })
+    const from = screen.getByRole('combobox', { name: 'from' })
     await user.type(from, 'Xylo')
-    expect(await screen.findByText('Niet gevonden in Discogs')).toBeInTheDocument()
+    expect(await screen.findByText('Not found in Discogs')).toBeInTheDocument()
     await user.clear(from)
-    expect(screen.queryByText('Niet gevonden in Discogs')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not found in Discogs')).not.toBeInTheDocument()
   })
 
   it('says nothing about a name of one or two letters while typing', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    await user.type(screen.getByRole('combobox', { name: 'van' }), 'Xy')
+    await user.type(screen.getByRole('combobox', { name: 'from' }), 'Xy')
     await act(() => Promise.resolve())
-    expect(screen.queryByText('Niet gevonden in Discogs')).not.toBeInTheDocument()
+    expect(screen.queryByText('Not found in Discogs')).not.toBeInTheDocument()
   })
 
   it('asks for two different artists', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
-    await choose(user, 'van', DRAKE)
-    await choose(user, 'naar', DRAKE)
-    expect(screen.getByText('Kies twee verschillende artiesten.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Zoek pad' })).toBeDisabled()
-    await choose(user, 'naar', KENDRICK)
-    expect(screen.queryByText('Kies twee verschillende artiesten.')).not.toBeInTheDocument()
+    await choose(user, 'from', DRAKE)
+    await choose(user, 'to', DRAKE)
+    expect(screen.getByText('Choose two different artists.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Find path' })).toBeDisabled()
+    await choose(user, 'to', KENDRICK)
+    expect(screen.queryByText('Choose two different artists.')).not.toBeInTheDocument()
   })
 
   it('works with the keyboard alone: arrows, Enter and Escape', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '4-1': { ...ONE_HOP, artists: [GROHL, DRAKE] } }))
-    const from = screen.getByRole('combobox', { name: 'van' })
+    const from = screen.getByRole('combobox', { name: 'from' })
     await user.type(from, 'D')
     expect(await screen.findAllByRole('option')).toHaveLength(2)
     expect(screen.getByRole('option', { selected: true })).toHaveTextContent('Drake')
@@ -428,7 +433,7 @@ describe('choosing an artist', () => {
     await user.keyboard('{Enter}')
     expect(from).toHaveValue('Dave Grohl')
 
-    const to = screen.getByRole('combobox', { name: 'naar' })
+    const to = screen.getByRole('combobox', { name: 'to' })
     await user.click(to)
     await user.keyboard('Dra')
     await screen.findByRole('option', { selected: true })
@@ -446,7 +451,7 @@ describe('photos and covers', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
     await search(user, DRAKE, KENDRICK)
-    const chain = await screen.findByRole('list', { name: 'Pad' })
+    const chain = await screen.findByRole('list', { name: 'Path' })
     expect(chain).toHaveTextContent('DR')
     expect(chain).toHaveTextContent('KL')
     const photo = picture('/api/artists/1/photo')
@@ -462,19 +467,19 @@ describe('photos and covers', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
     await search(user, DRAKE, KENDRICK)
-    await screen.findByRole('list', { name: 'Pad' })
+    await screen.findByRole('list', { name: 'Path' })
 
     fireEvent.error(picture('/api/artists/1/photo'))
 
     expect(document.querySelector('img[src="/api/artists/1/photo"]')).not.toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'Pad' })).toHaveTextContent('DR')
+    expect(screen.getByRole('list', { name: 'Path' })).toHaveTextContent('DR')
   })
 
   it('show the cover of the proof track over an empty record once it is there', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
     await search(user, DRAKE, KENDRICK)
-    await screen.findByRole('list', { name: 'Pad' })
+    await screen.findByRole('list', { name: 'Path' })
     const cover = picture('/api/covers/masters/489469')
     expect(cover.closest('.album-cover')).toHaveClass('cover-empty')
     expect(cover).not.toHaveClass('picture-shown')
@@ -488,7 +493,7 @@ describe('photos and covers', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
     await search(user, DRAKE, KENDRICK)
-    await screen.findByRole('list', { name: 'Pad' })
+    await screen.findByRole('list', { name: 'Path' })
     const cover = picture('/api/covers/masters/489469')
     const sleeve = cover.closest('.album-cover')
 
@@ -503,14 +508,14 @@ describe('photos and covers', () => {
     const back: PathResponse = { ...ONE_HOP_PICTURED, artists: [withPhoto(KENDRICK), withPhoto(DRAKE)] }
     renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED, '2-1': back }))
     await search(user, DRAKE, KENDRICK)
-    await screen.findByRole('list', { name: 'Pad' })
+    await screen.findByRole('list', { name: 'Path' })
     fireEvent.load(picture('/api/artists/1/photo'))
     fireEvent.error(picture('/api/artists/2/photo'))
 
-    await user.click(screen.getByRole('button', { name: 'Zoek vanaf Kendrick Lamar' }))
-    await choose(user, 'naar', DRAKE)
-    await user.click(screen.getByRole('button', { name: 'Zoek pad' }))
-    await screen.findByRole('list', { name: 'Pad' })
+    await user.click(screen.getByRole('button', { name: 'Search from Kendrick Lamar' }))
+    await choose(user, 'to', DRAKE)
+    await user.click(screen.getByRole('button', { name: 'Find path' }))
+    await screen.findByRole('list', { name: 'Path' })
 
     expect(picture('/api/artists/2/photo')).not.toHaveClass('picture-shown')
     expect(picture('/api/artists/1/photo')).not.toHaveClass('picture-shown')
@@ -522,15 +527,15 @@ describe('clicking an artist in the path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '3-5': THREE_HOPS, '2-1': { ...ONE_HOP, artists: [KENDRICK, DRAKE] } }))
     await search(user, DOOM, NIRVANA)
-    await user.click(await screen.findByRole('button', { name: 'Zoek vanaf Kendrick Lamar' }))
-    expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Kendrick Lamar')
-    const to = screen.getByRole('combobox', { name: 'naar' })
+    await user.click(await screen.findByRole('button', { name: 'Search from Kendrick Lamar' }))
+    expect(screen.getByRole('combobox', { name: 'from' })).toHaveValue('Kendrick Lamar')
+    const to = screen.getByRole('combobox', { name: 'to' })
     expect(to).toHaveValue('')
     expect(to).toHaveFocus()
-    expect(screen.queryByRole('region', { name: 'Resultaat' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Result' })).not.toBeInTheDocument()
 
-    await choose(user, 'naar', DRAKE)
-    await user.click(screen.getByRole('button', { name: 'Zoek pad' }))
+    await choose(user, 'to', DRAKE)
+    await user.click(screen.getByRole('button', { name: 'Find path' }))
     expect(await screen.findByRole('heading', { name: '1 hop' })).toBeInTheDocument()
   })
 
@@ -538,9 +543,9 @@ describe('clicking an artist in the path', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
-    await user.click(await screen.findByRole('button', { name: 'Zoek vanaf Nirvana' }))
-    expect(screen.getByRole('combobox', { name: 'van' })).toHaveValue('Nirvana')
-    expect(screen.getByRole('combobox', { name: 'naar' })).toHaveValue('')
+    await user.click(await screen.findByRole('button', { name: 'Search from Nirvana' }))
+    expect(screen.getByRole('combobox', { name: 'from' })).toHaveValue('Nirvana')
+    expect(screen.getByRole('combobox', { name: 'to' })).toHaveValue('')
   })
 
   it('does not offer the from-artist, the search already starts there', async () => {
@@ -548,7 +553,7 @@ describe('clicking an artist in the path', () => {
     renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
     await screen.findByRole('heading', { name: '3 hops' })
-    expect(screen.queryByRole('button', { name: 'Zoek vanaf MF DOOM' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Search from MF DOOM' })).not.toBeInTheDocument()
   })
 })
 
@@ -557,7 +562,7 @@ describe('the legend', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '3-5': THREE_HOPS }))
     await search(user, DOOM, NIRVANA)
-    const legend = await screen.findByRole('button', { name: /legenda/ })
+    const legend = await screen.findByRole('button', { name: /legend/ })
     expect(legend).toHaveAttribute('aria-expanded', 'false')
 
     await user.hover(legend)
@@ -577,10 +582,10 @@ describe('the legend', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
-    const legend = await screen.findByRole('button', { name: /legenda/ })
+    const legend = await screen.findByRole('button', { name: /legend/ })
     expect(legend).toHaveTextContent('feature')
-    expect(legend).not.toHaveTextContent('productie')
-    expect(legend).not.toHaveTextContent('bandlid')
+    expect(legend).not.toHaveTextContent('production')
+    expect(legend).not.toHaveTextContent('member')
   })
 })
 
@@ -596,25 +601,25 @@ describe('the search animation', () => {
     await search(user, DRAKE, KENDRICK)
 
     const scan = await screen.findByTestId('search-animation')
-    expect(scan).toHaveTextContent('verbindingen doorzocht')
+    expect(scan).toHaveTextContent('connections searched')
     expect(within(scan).getByText('Drake')).toBeInTheDocument()
     expect(within(scan).getByText('Kendrick Lamar')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Zoeken…')
+    expect(screen.getByRole('status')).toHaveTextContent('Searching…')
 
     act(() => answer({ ...ONE_HOP, visited: ['Pharrell Williams', 'Nile Rodgers'], checked: 8577 }))
     expect(await within(scan).findByText(/Pharrell Williams|Nile Rodgers/)).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: '1 hop' }, { timeout: 2000 })).toBeInTheDocument()
-    expect(screen.getByText('8.577 verbindingen doorzocht')).toBeInTheDocument()
+    expect(screen.getByText('8,577 connections searched')).toBeInTheDocument()
     expect(screen.queryByTestId('search-animation')).not.toBeInTheDocument()
   })
 })
 
 describe('the record', () => {
-  const record = () => screen.getByRole('button', { name: /^Hop Count, (zet|laat)/ })
+  const record = () => screen.getByRole('button', { name: /^Hop Count, (stop|let)/ })
 
   it('stands large on the start screen, next to the name', () => {
     renderApp(fakeApi({}))
-    expect(record()).toHaveAccessibleName('Hop Count, zet de plaat stil')
+    expect(record()).toHaveAccessibleName('Hop Count, stop the record')
     expect(record()).not.toHaveTextContent(/\d|\?/)
   })
 
@@ -622,9 +627,9 @@ describe('the record', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({}))
     await user.click(record())
-    expect(record()).toHaveAccessibleName('Hop Count, laat de plaat draaien')
+    expect(record()).toHaveAccessibleName('Hop Count, let the record spin')
     await user.click(record())
-    expect(record()).toHaveAccessibleName('Hop Count, zet de plaat stil')
+    expect(record()).toHaveAccessibleName('Hop Count, stop the record')
   })
 
   it('carries the number of hops on its label next to the path', async () => {
@@ -639,7 +644,7 @@ describe('the record', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-6': NO_PATH }))
     await search(user, DRAKE, VERA)
-    await screen.findByRole('heading', { name: 'Geen pad gevonden' })
+    await screen.findByRole('heading', { name: 'No path found' })
     expect(record()).toHaveTextContent('?')
   })
 
@@ -647,10 +652,168 @@ describe('the record', () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-6': NO_PATH }))
     await search(user, DRAKE, VERA)
-    await user.click(await screen.findByRole('button', { name: 'Kies een andere artiest' }))
-    expect(screen.queryByRole('button', { name: /^Hop Count, (zet|laat)/ })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Choose another artist' }))
+    expect(screen.queryByRole('button', { name: /^Hop Count, (stop|let)/ })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Hop Count, terug naar het begin' }))
+    await user.click(screen.getByRole('button', { name: 'Hop Count, back to the start' }))
     expect(record()).toBeInTheDocument()
+  })
+})
+
+describe('the language switch', () => {
+  /** The words of a text, in lower case. */
+  const words = (text: string) => text.toLowerCase().match(/\p{L}+/gu) ?? []
+
+  /** Every string in the fixtures: names, titles, albums and credits, as Discogs has them. */
+  function dataWords(value: unknown): string[] {
+    if (typeof value === 'string') return words(value)
+    if (Array.isArray(value)) return value.flatMap(dataWords)
+    if (value && typeof value === 'object') return Object.values(value).flatMap(dataWords)
+    return []
+  }
+  const DATA = new Set(dataWords([ARTISTS, ONE_HOP, THREE_HOPS]))
+
+  /** Words that are the same in Dutch and English. */
+  const SHARED = new Set(['hop', 'hops', 'count', 'data', 'discogs', 'genius', 'feature', 'in', 'release', 'releases', 'server', 'nl', 'en'])
+
+  /**
+   * What the page says itself, in words: its text and its labels for screen
+   * readers, without the data (also the initials of the names in the
+   * portraits) and without what is marked as another language (the name of a
+   * language in the switch).
+   */
+  function ownWords() {
+    const texts: string[] = []
+    const visit = (element: Element) => {
+      const lang = element.getAttribute('lang')
+      if (lang && lang !== document.documentElement.lang) return
+      if (element.classList.contains('portrait')) return
+      for (const name of ['aria-label', 'placeholder', 'title', 'alt']) {
+        const value = element.getAttribute(name)
+        if (value) texts.push(value)
+      }
+      for (const node of element.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) texts.push(node.textContent ?? '')
+        else if (node instanceof Element) visit(node)
+      }
+    }
+    visit(document.body)
+    return new Set(words(texts.join(' ')).filter((word) => !DATA.has(word) && !SHARED.has(word)))
+  }
+
+  /** Switches the page from Dutch to English, and checks no word of the Dutch page is left. */
+  async function expectNoDutchAfterSwitch(user: User) {
+    expect(document.documentElement.lang).toBe('nl')
+    const dutch = ownWords()
+    expect(dutch.size).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: 'EN' }))
+    expect(document.documentElement.lang).toBe('en')
+    expect([...ownWords()].filter((word) => dutch.has(word))).toEqual([])
+  }
+
+  /** The page in Dutch, as chosen before. */
+  async function renderDutch(api: HopCountApi, searchTime = 0) {
+    const user = userEvent.setup()
+    renderApp(api, searchTime)
+    await user.click(screen.getByRole('button', { name: 'NL' }))
+    return user
+  }
+
+  const NL = WORDS.nl
+
+  it('is in English until another language is chosen', () => {
+    renderApp(fakeApi({}))
+    expect(document.documentElement.lang).toBe('en')
+    expect(screen.getByRole('button', { name: 'EN' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'NL' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Find path' })).toBeInTheDocument()
+  })
+
+  it('names each language in that language', () => {
+    renderApp(fakeApi({}))
+    expect(screen.getByRole('button', { name: 'NL' })).toHaveAttribute('lang', 'nl')
+    expect(screen.getByRole('button', { name: 'NL' })).toHaveAttribute('title', 'Nederlands')
+    expect(screen.getByRole('button', { name: 'EN' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('button', { name: 'EN' })).toHaveAttribute('title', 'English')
+  })
+
+  it('switches to Dutch, also the page language, and keeps the choice after a reload', async () => {
+    const user = await renderDutch(fakeApi({}))
+    expect(document.documentElement.lang).toBe('nl')
+    expect(screen.getByRole('button', { name: 'NL' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Zoek pad' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Taal' })).toBeInTheDocument()
+
+    cleanup()
+    renderApp(fakeApi({}))
+    expect(screen.getByRole('combobox', { name: 'van' })).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('nl')
+
+    await user.click(screen.getByRole('button', { name: 'EN' }))
+    cleanup()
+    renderApp(fakeApi({}))
+    expect(screen.getByRole('combobox', { name: 'from' })).toBeInTheDocument()
+  })
+
+  it('leaves no Dutch on the start screen: the fields, the notes and the suggestions', async () => {
+    const user = await renderDutch(fakeApi({}))
+    await user.type(screen.getByRole('combobox', { name: 'van' }), 'Xylo')
+    await screen.findByText(NL.notFound)
+    await user.type(screen.getByRole('combobox', { name: 'naar' }), 'Nirvana')
+    await screen.findByText(NL.whichNamesake('Nirvana'))
+    expect(screen.getAllByRole('option')[1]).toHaveTextContent('o.a. met Patrick Campbell-Lyons')
+    await user.click(screen.getByRole('button', { name: NL.recordLabel(false) }))
+    await expectNoDutchAfterSwitch(user)
+    expect(screen.getByText('Not found in Discogs')).toBeInTheDocument()
+    expect(screen.getByText('Which Nirvana?')).toBeInTheDocument()
+    expect(screen.getAllByRole('option')[1]).toHaveTextContent(
+      'active 1967–1972 · 60 releases · with Patrick Campbell-Lyons and others',
+    )
+  })
+
+  it('leaves no Dutch in the request for two different artists', async () => {
+    const user = await renderDutch(fakeApi({}))
+    await choose(user, NL.from, DRAKE, NL)
+    await choose(user, NL.to, DRAKE, NL)
+    expect(screen.getByText(NL.twoDifferent)).toBeInTheDocument()
+    await expectNoDutchAfterSwitch(user)
+    expect(screen.getByText('Choose two different artists.')).toBeInTheDocument()
+  })
+
+  it('leaves no Dutch on a path, also not for screen readers', async () => {
+    const user = await renderDutch(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA, NL)
+    await screen.findByText(NL.pathAnnouncement(3, 'MF DOOM', 'Nirvana'))
+    expect(screen.getByText('12.413 verbindingen doorzocht')).toBeInTheDocument()
+    await expectNoDutchAfterSwitch(user)
+    expect(screen.getByRole('status')).toHaveTextContent('3 hops from MF DOOM to Nirvana')
+    expect(screen.getByText('12,413 connections searched')).toBeInTheDocument()
+  })
+
+  it('leaves no Dutch when there is no path', async () => {
+    const user = await renderDutch(fakeApi({ '1-6': NO_PATH }))
+    await search(user, DRAKE, VERA, NL)
+    await screen.findByRole('heading', { name: NL.noPath })
+    await expectNoDutchAfterSwitch(user)
+    expect(screen.getByRole('status')).toHaveTextContent('No path found')
+  })
+
+  it('leaves no Dutch while searching, nor in the message when the server does not answer', async () => {
+    let fail: () => void = () => {}
+    const api: HopCountApi = {
+      ...fakeApi({}),
+      findPath: () => new Promise((_, reject) => (fail = () => reject(new Error('down')))),
+    }
+    const user = await renderDutch(api, 400)
+    await search(user, DRAKE, KENDRICK, NL)
+    await screen.findByTestId('search-animation')
+    await expectNoDutchAfterSwitch(user)
+    expect(screen.getByRole('status')).toHaveTextContent('Searching…')
+
+    await user.click(screen.getByRole('button', { name: 'NL' }))
+    act(() => fail())
+    await screen.findByRole('alert')
+    await expectNoDutchAfterSwitch(user)
+    expect(screen.getByRole('alert')).toHaveTextContent('The server did not answer.')
   })
 })

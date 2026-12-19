@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Artist } from '../api'
+import { useWords } from '../language'
 import { Button } from './Button'
 import { RecordSpot } from './HopTotal'
 import { ChainArtist, ChainGap, NARROW_CHAIN } from './PathChain'
@@ -15,13 +16,14 @@ type NoPathProps = {
 
 /** No path: the place of the record (with a question mark), and the two artists with a cross between them. */
 export function NoPath({ from, to, onRetry, children }: NoPathProps) {
+  const words = useWords()
   return (
     <>
       <div className="result-side grid content-start justify-items-start gap-4">
         <RecordSpot />
-        <h2 className="type-name-md">Geen pad gevonden</h2>
+        <h2 className="type-name-md">{words.noPath}</h2>
         <Button variant="secondary" onClick={onRetry}>
-          Kies een andere artiest
+          {words.otherArtist}
         </Button>
         {children}
       </div>

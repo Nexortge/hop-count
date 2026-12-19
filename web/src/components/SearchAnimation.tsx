@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Artist, SearchTrace } from '../api'
 import { RESULT_GRID, RESULT_SIDE } from './layout'
 import { nextFrame, reducedMotion } from '../motion'
-import { COUNTING_WORDS, formatCount } from '../text'
+import { useWords } from '../language'
 import { RecordSpot } from './HopTotal'
 import { ChainArtist, ChainGap, NARROW_CHAIN } from './PathChain'
 import { Portrait } from './Portrait'
@@ -27,11 +27,19 @@ export function SearchAnimation({ from, to, answer }: SearchAnimationProps) {
   const counter = useRef<HTMLSpanElement>(null)
   const value = useRef(0)
   const [passing, setPassing] = useState<string | null>(null)
+  const words = useWords()
+  const count = useRef(words.count)
+
+  // In another language the counter is written again, in that language's way.
+  useLayoutEffect(() => {
+    count.current = words.count
+    if (counter.current) counter.current.textContent = words.count(Math.round(value.current))
+  }, [words])
 
   useEffect(() => {
     const show = (n: number) => {
       value.current = n
-      if (counter.current) counter.current.textContent = formatCount(Math.round(n))
+      if (counter.current) counter.current.textContent = count.current(Math.round(n))
     }
     // The counter is written straight into the page, so the rest isn't drawn again every frame.
     show(value.current)
@@ -74,7 +82,7 @@ export function SearchAnimation({ from, to, answer }: SearchAnimationProps) {
               ref={counter}
               className="block text-[calc(var(--record)*0.16)] leading-[1.1] font-medium tracking-[-0.03em] tabular-nums"
             />
-            <span className="type-meta text-ink-muted">{COUNTING_WORDS}</span>
+            <span className="type-meta text-ink-muted">{words.counting}</span>
           </p>
         </RecordSpot>
       </div>

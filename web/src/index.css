@@ -2,6 +2,7 @@
 @import "@fontsource/archivo-black/400.css";
 @import "@fontsource/geist/400.css";
 @import "@fontsource/geist/500.css";
+@import "@fontsource/geist/700.css";
 
 /*
  * The design tokens of the "Hop Count" design canvas (ds/hopcount/tokens.json),
@@ -423,6 +424,18 @@
 @media (max-width: 860px) {
   .heading-name {
     font-size: calc(var(--record-start) * 0.4);
+  }
+}
+
+/* The language switch, in the top right corner of the heading. */
+.language-switch {
+  top: 0;
+  transition: top 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+/* On a narrow start screen the large name comes up close to it: it goes a little higher. */
+@media (max-width: 860px) {
+  .heading.start .language-switch {
+    top: -12px;
   }
 }
 
