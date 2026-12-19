@@ -1,0 +1,10 @@
+[package]
+name = "graph"
+version = "0.1.0"
+edition.workspace = true
+description = "Netwerk-kern: het netwerkbestand, laden, padzoeken en naamzoeken"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+postcard.workspace = true
