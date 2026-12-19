@@ -59,7 +59,12 @@ export type SearchTrace = {
 export type PathResult = SearchTrace & {
   artists: Artist[]
   links: Link[]
+  /** Number of other routes as short as the path; `ROUTE_LIMIT` stands for a million or more. */
+  otherRoutes: number
 }
+
+/** The most other routes the server counts: the same as `ROUTE_LIMIT` in the network core (crates/graph). */
+export const ROUTE_LIMIT = 1_000_000
 
 export type PathResponse = PathResult | (SearchTrace & { noPath: true })
 

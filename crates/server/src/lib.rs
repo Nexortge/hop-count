@@ -4,10 +4,12 @@
 //! API (the shapes follow the API contract in the spec):
 //! - `GET /api/artists?q=<name>` → `[{ id, name, detail }]`, the best match
 //!   first; `detail` is `{ releases, from?, to?, partner? }`
-//! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, visited, checked }` or
-//!   `{ noPath: true, visited, checked }`; with the proof track of each hop
-//!   from [`graph::Proofs`]. The artists of a path have an `image` and the
-//!   links a `cover`: the URL of one of the routes below
+//! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, otherRoutes,
+//!   visited, checked }` or `{ noPath: true, visited, checked }`; with the
+//!   proof track of each hop from [`graph::Proofs`]. The artists of a path
+//!   have an `image` and the links a `cover`: the URL of one of the routes
+//!   below. `otherRoutes` counts the other equally short routes, up to a
+//!   million
 //! - `GET /api/artists/<id>/photo`, `GET /api/covers/masters/<id>` and
 //!   `GET /api/covers/releases/<id>` → the picture, or 404 if there is none
 //!   (503 if Discogs can't be asked right now); see [`images`]
@@ -189,9 +191,13 @@ struct PathJson {
 #[derive(Serialize)]
 #[serde(untagged)]
 enum PathOutcome {
+    #[serde(rename_all = "camelCase")]
     Found {
         artists: Vec<ArtistJson>,
         links: Vec<LinkJson>,
+        /// See [`graph::Search::other_routes`]: [`graph::ROUTE_LIMIT`]
+        /// stands for a million or more.
+        other_routes: u64,
     },
     #[serde(rename_all = "camelCase")]
     NoPath { no_path: bool },
@@ -243,6 +249,7 @@ async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Res
                     .map(|artist| ArtistJson::new(network, artist).with_photo())
                     .collect(),
                 links,
+                other_routes: search.other_routes,
             },
             Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, format!("{err:#}")),
         },

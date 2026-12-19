@@ -233,3 +233,150 @@ fn the_search_names_namesakes_once() {
     let names: Vec<_> = search.visited.iter().map(|artist| artist.name).collect();
     assert_eq!(names, ["Twin"]);
 }
+
+/// The number of other equally short routes from `from` to `to`.
+fn other_routes(network: &Network, from: u32, to: u32) -> u64 {
+    network
+        .search(from, to)
+        .expect("both artists exist")
+        .other_routes
+}
+
+#[test]
+fn a_single_shortest_path_has_no_other_routes() {
+    // 1 - 2 - 3, and a longer way round 1 - 4 - 5 - 3.
+    let network = network(&[(1, 2, 1), (2, 3, 1), (1, 4, 1), (4, 5, 1), (5, 3, 1)]);
+
+    assert_eq!(other_routes(&network, 1, 3), 0);
+    assert_eq!(other_routes(&network, 3, 1), 0);
+}
+
+#[test]
+fn two_equally_short_paths_give_one_other_route() {
+    let network = network(&[(1, 2, 1), (2, 3, 1), (1, 4, 1), (4, 3, 5)]);
+
+    assert_eq!(other_routes(&network, 1, 3), 1);
+    assert_eq!(other_routes(&network, 3, 1), 1);
+}
+
+#[test]
+fn more_tracks_by_the_same_two_artists_are_no_other_route() {
+    let network = network(&[(1, 2, 7), (2, 3, 4)]);
+
+    assert_eq!(other_routes(&network, 1, 3), 0);
+}
+
+#[test]
+fn a_stronger_way_reached_later_keeps_the_routes_counted_before() {
+    // 1 - 2 - 4 (1 + 1) is reached first, 1 - 3 - 4 (1 + 9) later and
+    // stronger; then on 4 - 5 - 6. Artists 5 and 6 have many dead ends, so
+    // the two ways merge on the side of 1.
+    let mut connections = vec![
+        (1, 2, 1),
+        (1, 3, 1),
+        (2, 4, 1),
+        (3, 4, 9),
+        (4, 5, 1),
+        (5, 6, 1),
+    ];
+    connections.extend((100..110).map(|n| (5, n, 1)));
+    connections.extend((200..210).map(|n| (6, n, 1)));
+    let network = network(&connections);
+
+    assert_eq!(path_ids(&network, 1, 6), [1, 3, 4, 5, 6]);
+    assert_eq!(other_routes(&network, 1, 6), 1);
+    assert_eq!(other_routes(&network, 6, 1), 1);
+}
+
+#[test]
+fn routes_multiply_on_both_sides_of_where_the_searches_meet() {
+    // 1 - {2, 3} - 4 - {5, 6, 7} - 8: two ways, then three, six routes.
+    let network = network(&[
+        (1, 2, 1),
+        (1, 3, 1),
+        (2, 4, 1),
+        (3, 4, 1),
+        (4, 5, 1),
+        (4, 6, 1),
+        (4, 7, 1),
+        (5, 8, 1),
+        (6, 8, 1),
+        (7, 8, 1),
+    ]);
+
+    assert_eq!(other_routes(&network, 1, 8), 5);
+    assert_eq!(other_routes(&network, 8, 1), 5);
+}
+
+#[test]
+fn routes_through_different_meeting_artists_add_up() {
+    // Four hops from 1 to 9: 1 - 2 - 3 - 4 - 9 and 1 - 5 - 6 - 7 - 9, and a
+    // third that shares the start and the end: 1 - 2 - 8 - 7 - 9.
+    let network = network(&[
+        (1, 2, 1),
+        (2, 3, 1),
+        (3, 4, 1),
+        (4, 9, 1),
+        (1, 5, 1),
+        (5, 6, 1),
+        (6, 7, 1),
+        (7, 9, 1),
+        (2, 8, 1),
+        (8, 7, 1),
+    ]);
+
+    assert_eq!(other_routes(&network, 1, 9), 2);
+    assert_eq!(other_routes(&network, 9, 1), 2);
+}
+
+#[test]
+fn a_connection_only_on_large_tracks_is_no_other_route() {
+    let mut builder = NetworkBuilder::new();
+    let connections = [(1, 2, false), (2, 3, false), (1, 4, true), (4, 3, false)];
+    for (track, (a, b, large)) in connections.into_iter().enumerate() {
+        let (a, b) = ((a, "A"), (b, "B"));
+        if large {
+            builder.connect_on_large_track(a, b, Kind::Feature, evidence(), track as u64);
+        } else {
+            builder.connect(a, b, Kind::Feature, evidence(), track as u64);
+        }
+    }
+    let network = builder.build().0;
+
+    assert_eq!(other_routes(&network, 1, 3), 0);
+}
+
+#[test]
+fn no_path_and_an_artist_to_themselves_have_no_other_routes() {
+    let network = network(&[(1, 2, 1), (1, 3, 1), (3, 2, 1), (4, 5, 1)]);
+
+    assert_eq!(other_routes(&network, 1, 4), 0);
+    assert_eq!(other_routes(&network, 1, 1), 0);
+}
+
+#[test]
+fn more_than_a_million_routes_stop_at_the_limit_without_overflowing() {
+    // From 1 to 2 through twenty layers of ten artists, each artist
+    // connected to every artist of the next layer: 10^20 routes, more than
+    // fits in a u64.
+    let layers: Vec<Vec<u32>> = (0..20)
+        .map(|layer| (0..10).map(|n| 100 + layer * 10 + n).collect())
+        .collect();
+    let mut connections = Vec::new();
+    connections.extend(layers[0].iter().map(|&n| (1, n, 1)));
+    for pair in layers.windows(2) {
+        for &a in &pair[0] {
+            connections.extend(pair[1].iter().map(|&b| (a, b, 1)));
+        }
+    }
+    connections.extend(layers[19].iter().map(|&n| (n, 2, 1)));
+    let network = network(&connections);
+
+    assert_eq!(other_routes(&network, 1, 2), graph::ROUTE_LIMIT);
+    assert_eq!(other_routes(&network, 2, 1), graph::ROUTE_LIMIT);
+    // Just above and below the limit: 10^6 routes are a million minus one
+    // other route.
+    assert_eq!(other_routes(&network, 1, layers[5][0]), 99_999);
+    assert_eq!(other_routes(&network, 1, layers[6][0]), 999_999);
+    assert_eq!(other_routes(&network, 1, layers[7][0]), graph::ROUTE_LIMIT);
+}

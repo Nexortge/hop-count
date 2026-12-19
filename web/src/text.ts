@@ -1,6 +1,6 @@
 // The words of the page, in one place per language. The data from Discogs
 // (names, titles, albums, credits) stays as it is in every language.
-import type { ArtistDetail, LinkType } from './api'
+import { ROUTE_LIMIT, type ArtistDetail, type LinkType } from './api'
 
 /** The languages of the page, in the order of the language switch. */
 export const LANGUAGES = ['nl', 'en'] as const
@@ -22,6 +22,10 @@ export type Words = {
   counting: string
   /** Such as "+7 other tracks". */
   others: (others: number) => string
+  /** The number of other routes, such as "+2,481"; "1M+" from `ROUTE_LIMIT` on. */
+  routeCount: (routes: number) => string
+  /** What follows that number, such as "other routes". */
+  otherRoutes: (routes: number) => string
   /** The name of the Genius search for a proof track, such as "Poetic Justice on Genius". */
   geniusLabel: (title: string) => string
   /** A member who made no track with their group, such as "member of Nirvana". */
@@ -71,6 +75,8 @@ const enCount = (n: number) => n.toLocaleString('en-US')
 const nlCount = (n: number) => n.toLocaleString('nl-NL')
 const hopsWord = (hops: number) => (hops === 1 ? 'hop' : 'hops')
 
+const routeCountWith = (count: (n: number) => string) => (n: number) => (n >= ROUTE_LIMIT ? '1M+' : `+${count(n)}`)
+
 const EN: Words = {
   name: 'English',
   languageSwitch: 'Language',
@@ -80,6 +86,8 @@ const EN: Words = {
   checked: (n) => `${enCount(n)} ${n === 1 ? 'connection' : 'connections'} searched`,
   counting: 'connections searched',
   others: (n) => `+${enCount(n)} ${n === 1 ? 'other track' : 'other tracks'}`,
+  routeCount: routeCountWith(enCount),
+  otherRoutes: (n) => (n === 1 ? 'other route' : 'other routes'),
   geniusLabel: (title) => `${title} on Genius`,
   memberOf: (group) => `member of ${group}`,
   creditedAs: (name) => `as ${name}`,
@@ -119,6 +127,8 @@ const NL: Words = {
   checked: (n) => `${nlCount(n)} ${n === 1 ? 'verbinding' : 'verbindingen'} doorzocht`,
   counting: 'verbindingen doorzocht',
   others: (n) => `+${nlCount(n)} ${n === 1 ? 'ander nummer' : 'andere nummers'}`,
+  routeCount: routeCountWith(nlCount),
+  otherRoutes: (n) => (n === 1 ? 'andere route' : 'andere routes'),
   geniusLabel: (title) => `${title} op Genius`,
   memberOf: (group) => `lid van ${group}`,
   creditedAs: (name) => `als ${name}`,

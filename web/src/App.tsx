@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { httpApi, type Artist, type HopCountApi, type LinkType, type PathResponse } from './api'
 import { NoPath } from './components/NoPath'
 import { HopTotal } from './components/HopTotal'
+import { OtherRoutes } from './components/OtherRoutes'
 import { PathChain } from './components/PathChain'
 import { PathSearch } from './components/PathSearch'
 import { Record } from './components/Record'
@@ -29,6 +30,9 @@ type Search = { id: number; from: Artist; to: Artist; answer?: SearchAnswer }
 
 /** How long the search animation lasts at least, in ms: the search itself takes a few. */
 const SEARCH_TIME = 600
+
+/** How long the number of other routes takes to count up, in ms. */
+const COUNT_TIME = 700
 
 /** The order of the kinds of connection in the legend. */
 const LINK_TYPES: LinkType[] = ['feature', 'production', 'member']
@@ -161,7 +165,7 @@ export function App({ api = httpApi, searchTime = reducedMotion() ? 0 : SEARCH_T
       )}
       {result && (
         <div ref={glide.after}>
-          <ResultView result={result} onRetry={retry} onPick={pick} />
+          <ResultView result={result} countTime={searchTime > 0 ? COUNT_TIME : 0} onRetry={retry} onPick={pick} />
         </div>
       )}
       {!result && !loading && empty && <DataSource />}
@@ -179,11 +183,13 @@ function announcement(words: Words, loading: boolean, result: Result | null) {
 
 type ResultViewProps = {
   result: Result
+  /** How long numbers take to count up, in ms; 0 shows them at once. */
+  countTime: number
   onRetry: () => void
   onPick: (artist: Artist) => void
 }
 
-function ResultView({ result, onRetry, onPick }: ResultViewProps) {
+function ResultView({ result, countTime, onRetry, onPick }: ResultViewProps) {
   const { response } = result
   const words = useWords()
   return (
@@ -199,6 +205,7 @@ function ResultView({ result, onRetry, onPick }: ResultViewProps) {
         <>
           <div className={`result-side ${RESULT_SIDE}`}>
             <HopTotal hops={response.links.length} checked={response.checked} />
+            <OtherRoutes routes={response.otherRoutes} countTime={countTime} />
             <RelationKey types={LINK_TYPES.filter((type) => response.links.some((link) => link.type === type))} />
             <DataSource />
           </div>

@@ -51,6 +51,7 @@ const ONE_HOP: PathResponse = {
       others: 7,
     },
   ],
+  otherRoutes: 0,
   visited: [],
   checked: 214,
 }
@@ -62,6 +63,7 @@ const THREE_HOPS: PathResponse = {
     { type: 'feature', title: 'A Duet', credits: [{ names: ['Kendrick Lamar', 'Dave Grohl'] }], album: 'An Album', year: 2013, others: 0 },
     { type: 'member', title: 'Nirvana', credits: [], others: 0 },
   ],
+  otherRoutes: 2481,
   visited: [],
   checked: 12413,
 }
@@ -183,6 +185,45 @@ describe('a path', () => {
     expect(hop).toHaveTextContent('Featuring: Drake')
     expect(hop).toHaveTextContent('Good Kid, M.A.A.d City · 2012')
     expect(hop).toHaveTextContent('+7 other tracks')
+  })
+
+  it('says how many other equally short routes there are', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    const result = await screen.findByRole('region', { name: 'Result' })
+    expect(within(result).getByText('+2,481 other routes')).toBeInTheDocument()
+  })
+
+  it('says "other route" for one, and "1M+" from a million on', async () => {
+    const user = userEvent.setup()
+    renderApp(
+      fakeApi({
+        '1-2': { ...ONE_HOP, otherRoutes: 1 },
+        '3-5': { ...THREE_HOPS, otherRoutes: 1_000_000 },
+      }),
+    )
+    await search(user, DRAKE, KENDRICK)
+    expect(await screen.findByText('+1 other route')).toBeInTheDocument()
+    await search(user, DOOM, NIRVANA)
+    expect(await screen.findByText('1M+ other routes')).toBeInTheDocument()
+  })
+
+  it('counts the other routes up to their number when the page may move', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }), 1)
+    await search(user, DOOM, NIRVANA)
+    const line = await screen.findByText(/other routes$/)
+    expect(line).not.toHaveTextContent('+2,481 other routes')
+    expect(await screen.findByText('+2,481 other routes', {}, { timeout: 2000 })).toBe(line)
+  })
+
+  it('says nothing about other routes when the path is the only one', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
+    await search(user, DRAKE, KENDRICK)
+    const result = await screen.findByRole('region', { name: 'Result' })
+    expect(result).not.toHaveTextContent(/other route/)
   })
 
   it('names each kind of connection, the alias and a group without a shared track', async () => {
@@ -674,7 +715,7 @@ describe('the language switch', () => {
   const DATA = new Set(dataWords([ARTISTS, ONE_HOP, THREE_HOPS]))
 
   /** Words that are the same in Dutch and English. */
-  const SHARED = new Set(['hop', 'hops', 'count', 'data', 'discogs', 'genius', 'feature', 'in', 'release', 'releases', 'server', 'nl', 'en'])
+  const SHARED = new Set(['hop', 'hops', 'count', 'data', 'discogs', 'genius', 'feature', 'in', 'release', 'releases', 'route', 'routes', 'server', 'nl', 'en'])
 
   /**
    * What the page says itself, in words: its text and its labels for screen
@@ -785,9 +826,11 @@ describe('the language switch', () => {
     await search(user, DOOM, NIRVANA, NL)
     await screen.findByText(NL.pathAnnouncement(3, 'MF DOOM', 'Nirvana'))
     expect(screen.getByText('12.413 verbindingen doorzocht')).toBeInTheDocument()
+    expect(screen.getByText('+2.481 andere routes')).toBeInTheDocument()
     await expectNoDutchAfterSwitch(user)
     expect(screen.getByRole('status')).toHaveTextContent('3 hops from MF DOOM to Nirvana')
     expect(screen.getByText('12,413 connections searched')).toBeInTheDocument()
+    expect(screen.getByText('+2,481 other routes')).toBeInTheDocument()
   })
 
   it('leaves no Dutch when there is no path', async () => {

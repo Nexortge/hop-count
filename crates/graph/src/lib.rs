@@ -193,6 +193,10 @@ pub struct Path<'a> {
 pub struct Search<'a> {
     /// `None` if there is no path.
     pub path: Option<Path<'a>>,
+    /// Number of other routes as short as the path: other ways through
+    /// other artists, not more tracks by the same two. At most [`ROUTE_LIMIT`],
+    /// which stands for a million or more; 0 without a path.
+    pub other_routes: u64,
     /// Number of connections the search looked at.
     pub checked: u64,
     /// Up to [`VISITED_NAMES`] artists the search reached, the best
@@ -204,6 +208,9 @@ pub struct Search<'a> {
 
 /// The most artists [`Search::visited`] names.
 pub const VISITED_NAMES: usize = 12;
+
+/// The most [`Search::other_routes`] counts: a million.
+pub const ROUTE_LIMIT: u64 = 1_000_000;
 
 /// The most artists [`Network::find_artists`] finds.
 pub const FOUND_ARTISTS: usize = 10;
@@ -484,8 +491,12 @@ impl Network {
         let to = self.index_of(to)?;
         let mut sides = [Side::new(from), Side::new(to)];
         let mut trace = Trace::new(from, to);
+        // Number of shortest paths, the one shown included, up to
+        // PATHS_COUNTED.
+        let mut shortest_paths: u64 = 0;
 
         let meeting = if from == to {
+            shortest_paths = 1;
             Some(from)
         } else {
             loop {
@@ -498,14 +509,21 @@ impl Network {
                 // The new layer is the first to touch the other side, so
                 // every artist where they touch lies on a shortest path;
                 // the strongest such path wins. Ties go to the first.
-                let best = side
-                    .layer
-                    .iter()
-                    .filter_map(|&artist| {
-                        let there = other.reached.get(&artist)?;
-                        Some((side.reached[&artist].strength + there.strength, artist))
-                    })
-                    .reduce(|best, next| if next.0 > best.0 { next } else { best });
+                // Every shortest path crosses the new layer exactly once,
+                // so the paths through each of those artists add up.
+                let mut best: Option<(u64, ArtistIndex)> = None;
+                for &artist in &side.layer {
+                    let Some(there) = other.reached.get(&artist) else {
+                        continue;
+                    };
+                    let here = &side.reached[&artist];
+                    let through = here.paths.saturating_mul(there.paths);
+                    shortest_paths = shortest_paths.saturating_add(through).min(PATHS_COUNTED);
+                    let strength = here.strength + there.strength;
+                    if best.is_none_or(|(strongest, _)| strength > strongest) {
+                        best = Some((strength, artist));
+                    }
+                }
                 if let Some((_, artist)) = best {
                     break Some(artist);
                 }
@@ -526,6 +544,7 @@ impl Network {
             }
         });
         Some(Search {
+            other_routes: shortest_paths.saturating_sub(1),
             path,
             checked: trace.checked,
             visited: trace.visited(self),
@@ -537,7 +556,10 @@ impl Network {
         let depth = side.depth + 1;
         let mut next_layer = Vec::new();
         for &artist in &side.layer {
-            let strength = side.reached[&artist].strength;
+            let (strength, paths) = {
+                let here = &side.reached[&artist];
+                (here.strength, here.paths)
+            };
             for slot in self.slots_of(artist) {
                 if self.kinds[slot].large_tracks_only() {
                     continue;
@@ -554,6 +576,7 @@ impl Network {
                 let reached = Reached {
                     depth,
                     strength: strength + u64::from(self.weights[slot]),
+                    paths,
                     via: Some(slot as u32),
                 };
                 match side.reached.entry(next) {
@@ -562,12 +585,16 @@ impl Network {
                         next_layer.push(next);
                         trace.reach(next, self.slots_of(next).len());
                     }
-                    // Reached before in this same layer: keep the strongest
-                    // path there.
+                    // Reached before in this same layer: one more way there;
+                    // keep the strongest path.
                     Entry::Occupied(mut entry) => {
                         let known = entry.get_mut();
-                        if known.depth == depth && reached.strength > known.strength {
-                            *known = reached;
+                        if known.depth == depth {
+                            let paths = (known.paths + paths).min(PATHS_COUNTED);
+                            if reached.strength > known.strength {
+                                *known = reached;
+                            }
+                            known.paths = paths;
                         }
                     }
                 }
@@ -612,6 +639,11 @@ impl Network {
     }
 }
 
+/// The most shortest paths a search counts, the one shown included: one
+/// more than [`ROUTE_LIMIT`] other routes. Past that the exact number no
+/// longer matters, and the counts can't overflow.
+const PATHS_COUNTED: u64 = ROUTE_LIMIT + 1;
+
 /// One side of a [`Network::search`]: everything reached from one artist.
 struct Side {
     /// Every artist this side reached, and how.
@@ -627,6 +659,8 @@ struct Reached {
     depth: u32,
     /// The highest sum of weights of a path there in `depth` hops.
     strength: u64,
+    /// Number of paths there in `depth` hops, at most [`PATHS_COUNTED`].
+    paths: u64,
     /// The slot through which that path comes in; `None` for the start.
     via: Option<u32>,
 }
@@ -637,6 +671,7 @@ impl Side {
         let reached = Reached {
             depth: 0,
             strength: 0,
+            paths: 1,
             via: None,
         };
         Side {

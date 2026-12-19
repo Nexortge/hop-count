@@ -38,7 +38,11 @@ _Avoid_: membership, band member
 
 **Path**:
 The shortest chain of connections between a from-artist and a to-artist. If there are several equally short ones, the path is the strongest: the one with the most tracks made together.
-_Avoid_: route, chain
+_Avoid_: route (only in "other route"), chain
+
+**Other route**:
+Another way from the from-artist to the to-artist, through other artists, just as short as the path but not the one shown. More tracks by the same two artists are no other route. Counted up to a million; from there on the page says "1M+".
+_Avoid_: alternative, other path
 
 **Hop**:
 One step in a path: exactly one connection. In the code and the API, a hop together with its proof track is called a `Link` (`links[i]` lies between `artists[i]` and `artists[i+1]`), after the design component HopLink. That is only a name in the code; in prose it stays "hop" or "connection". The same goes for the other component names taken from the design canvas, such as `PathChain` and `RelationLine`.

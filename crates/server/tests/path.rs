@@ -19,6 +19,20 @@ async fn of_two_equally_short_paths_the_strongest_wins() {
 }
 
 #[tokio::test]
+async fn the_answer_counts_the_other_equally_short_routes() {
+    let backend = Backend::from_mini_discogs();
+
+    // Via Weak Middle as well: one other route, however many tracks
+    // Path Start made with Strong Middle.
+    let two_ways = backend.path("Path Start", "Path End").await;
+    // A line of eight artists: no other way.
+    let one_way = backend.path("Relay 1", "Relay 8").await;
+
+    assert_eq!(two_ways["otherRoutes"], 1, "{two_ways}");
+    assert_eq!(one_way["otherRoutes"], 0, "{one_way}");
+}
+
+#[tokio::test]
 async fn two_islands_have_no_path() {
     let backend = Backend::from_mini_discogs();
 
