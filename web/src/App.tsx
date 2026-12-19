@@ -40,7 +40,12 @@ export function App() {
 
 function PathText({ result }: { result: PathResponse }) {
   if ('noPath' in result) {
-    return <p role="status">Geen pad gevonden</p>
+    return (
+      <section>
+        <p role="status">Geen pad gevonden</p>
+        <SearchedText checked={result.checked} />
+      </section>
+    )
   }
   const hops = result.links.length
   const names = result.artists.map((artist) => artist.name).join(' → ')
@@ -49,6 +54,7 @@ function PathText({ result }: { result: PathResponse }) {
       <p role="status">
         {names}, {hops} {hops === 1 ? 'hop' : 'hops'}
       </p>
+      <SearchedText checked={result.checked} />
       <ol>
         {result.links.map((link, i) => (
           <li key={i}>
@@ -59,6 +65,12 @@ function PathText({ result }: { result: PathResponse }) {
       </ol>
     </section>
   )
+}
+
+/** Such as "8.577 verbindingen doorzocht". */
+function SearchedText({ checked }: { checked: number }) {
+  const count = checked.toLocaleString('nl-NL')
+  return <p>{count} {checked === 1 ? 'verbinding' : 'verbindingen'} doorzocht</p>
 }
 
 const LINK_TYPE_NAMES: Record<LinkType, string> = {

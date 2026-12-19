@@ -136,5 +136,5 @@ async fn the_two_nirvanas_stay_two_artists_without_the_discogs_suffix() {
     assert_eq!(ids, [json!(NIRVANA_US), json!(NIRVANA_UK)]);
     assert!(hits.iter().all(|hit| hit["name"] == "Nirvana"), "{hits:?}");
     let path = path_by_id(&backend, NIRVANA_US, NIRVANA_UK).await;
-    assert_eq!(path, json!({ "noPath": true }));
+    assert_eq!(path["noPath"], true, "{path}");
 }

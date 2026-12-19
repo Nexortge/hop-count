@@ -31,7 +31,7 @@ async fn an_addition_in_brackets_overrules_the_base_role() {
     assert_eq!(names(&featured), ["Singer Songwriter", "Featured Singer"]);
     assert_eq!(featured["links"][0]["type"], "feature");
     assert_eq!(featured["links"][0]["credit"], "Vocals [Featuring]");
-    assert_eq!(session, json!({ "noPath": true }));
+    assert_eq!(session["noPath"], true, "{session}");
 }
 
 #[tokio::test]
@@ -40,7 +40,7 @@ async fn an_unknown_role_connects_nobody_and_is_in_the_overview() {
 
     let path = backend.path("Singer Songwriter", "Theremin Player").await;
 
-    assert_eq!(path, json!({ "noPath": true }));
+    assert_eq!(path["noPath"], true, "{path}");
     let overview =
         std::fs::read_to_string(backend.build_dir().join(ingest::UNCLASSIFIED_ROLES_FILE)).unwrap();
     let mut lines = overview.lines();
@@ -59,7 +59,7 @@ async fn an_artist_after_a_remixed_by_join_is_not_a_main_artist() {
     // Release 5003: "Kerri Chandler Remixed By Dennis Ferrer".
     let path = backend.path("Kerri Chandler", "Dennis Ferrer").await;
 
-    assert_eq!(path, json!({ "noPath": true }));
+    assert_eq!(path["noPath"], true, "{path}");
 }
 
 #[tokio::test]
@@ -124,7 +124,7 @@ async fn an_executive_producer_is_not_connected() {
 
     let path = backend.path("Album Artist", "Label Boss").await;
 
-    assert_eq!(path, json!({ "noPath": true }));
+    assert_eq!(path["noPath"], true, "{path}");
 }
 
 #[tokio::test]

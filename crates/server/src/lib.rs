@@ -3,8 +3,9 @@
 //!
 //! API (the shapes follow the API contract in the spec):
 //! - `GET /api/artists?q=<name>` → `[{ id, name, detail }]`
-//! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, visited }` or `{ noPath: true }`;
-//!   with the proof track of each hop from [`graph::Proofs`]
+//! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, visited, checked }` or
+//!   `{ noPath: true, visited, checked }`; with the proof track of each hop
+//!   from [`graph::Proofs`]
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -108,14 +109,25 @@ impl From<Proof> for LinkJson {
     }
 }
 
+/// The answer to a path search.
+#[derive(Serialize)]
+struct PathJson {
+    #[serde(flatten)]
+    outcome: PathOutcome,
+    /// The names of a handful of artists the search looked at, for the
+    /// search animation.
+    visited: Vec<String>,
+    /// Number of connections the search looked at.
+    checked: u64,
+}
+
+/// A path, or the answer that there is none.
 #[derive(Serialize)]
 #[serde(untagged)]
-enum PathJson {
+enum PathOutcome {
     Found {
         artists: Vec<ArtistJson>,
         links: Vec<LinkJson>,
-        /// Artists visited during the search; comes later.
-        visited: Vec<String>,
     },
     #[serde(rename_all = "camelCase")]
     NoPath { no_path: bool },
@@ -154,17 +166,27 @@ async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Res
             return error(StatusCode::NOT_FOUND, format!("artist {id} does not exist"));
         }
     }
-    let Some(path) = network.path(query.from, query.to) else {
-        return Json(PathJson::NoPath { no_path: true }).into_response();
+    let search = network
+        .search(query.from, query.to)
+        .expect("both artists exist");
+    let outcome = match search.path {
+        None => PathOutcome::NoPath { no_path: true },
+        Some(path) => match links(&loaded, &path) {
+            Ok(links) => PathOutcome::Found {
+                artists: path.artists.into_iter().map(ArtistJson::from).collect(),
+                links,
+            },
+            Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, format!("{err:#}")),
+        },
     };
-    let links = match links(&loaded, &path) {
-        Ok(links) => links,
-        Err(err) => return error(StatusCode::INTERNAL_SERVER_ERROR, format!("{err:#}")),
-    };
-    Json(PathJson::Found {
-        artists: path.artists.into_iter().map(ArtistJson::from).collect(),
-        links,
-        visited: Vec::new(),
+    Json(PathJson {
+        outcome,
+        visited: search
+            .visited
+            .iter()
+            .map(|artist| artist.name.to_owned())
+            .collect(),
+        checked: search.checked,
     })
     .into_response()
 }

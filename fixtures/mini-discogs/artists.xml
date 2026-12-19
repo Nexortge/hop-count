@@ -54,4 +54,20 @@
 <artist><id>1061</id><name>Hook Singer</name></artist>
 <artist><id>1062</id><name>Old Timer</name></artist>
 <artist><id>1063</id><name>Young Gun</name></artist>
+<artist><id>1070</id><name>Path Start</name></artist>
+<artist><id>1071</id><name>Weak Middle</name></artist>
+<artist><id>1072</id><name>Strong Middle</name></artist>
+<artist><id>1073</id><name>Path End</name></artist>
+<artist><id>1074</id><name>Island One A</name></artist>
+<artist><id>1075</id><name>Island One B</name></artist>
+<artist><id>1076</id><name>Island Two A</name></artist>
+<artist><id>1077</id><name>Island Two B</name></artist>
+<artist><id>1080</id><name>Relay 1</name></artist>
+<artist><id>1081</id><name>Relay 2</name></artist>
+<artist><id>1082</id><name>Relay 3</name></artist>
+<artist><id>1083</id><name>Relay 4</name></artist>
+<artist><id>1084</id><name>Relay 5</name></artist>
+<artist><id>1085</id><name>Relay 6</name></artist>
+<artist><id>1086</id><name>Relay 7</name></artist>
+<artist><id>1087</id><name>Relay 8</name></artist>
 </artists>

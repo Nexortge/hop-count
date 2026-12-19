@@ -2,7 +2,7 @@
 //!
 //! The ingest builds a [`Network`] with a [`NetworkBuilder`] and stores it
 //! with [`Network::save`]; the server loads it with [`Network::load`] and asks
-//! it two questions: [`Network::find_artists`] and [`Network::path`].
+//! it two questions: [`Network::find_artists`] and [`Network::search`].
 //!
 //! The proof track of every connection is not in the network, but in a
 //! SQLite file on disk ([`Proofs`]): it is only needed for the few hops of a
@@ -12,7 +12,9 @@
 //! network is a CSR adjacency: flat arrays with, per artist, an offset into
 //! the list of neighbors.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::cmp::Reverse;
+use std::collections::hash_map::Entry;
+use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path as FsPath;
@@ -176,6 +178,23 @@ pub struct Path<'a> {
     pub hops: Vec<Hop>,
 }
 
+/// What [`Network::search`] found, and what it looked at on the way.
+#[derive(Clone, Debug)]
+pub struct Search<'a> {
+    /// `None` if there is no path.
+    pub path: Option<Path<'a>>,
+    /// Number of connections the search looked at.
+    pub checked: u64,
+    /// Up to [`VISITED_NAMES`] artists the search reached, the best
+    /// connected ones, in the order it reached them; for the search
+    /// animation. Each name once, and never the two artists searched
+    /// between.
+    pub visited: Vec<Artist<'a>>,
+}
+
+/// The most artists [`Search::visited`] names.
+pub const VISITED_NAMES: usize = 12;
+
 /// The loaded network, ready to be searched.
 #[derive(Serialize, Deserialize)]
 pub struct Network {
@@ -311,58 +330,111 @@ impl Network {
             .collect()
     }
 
-    /// The shortest path from `from` to `to`, or `None` if there is no path or
+    /// Searches the path from `from` to `to`: the fewest hops, and of all
+    /// paths that short the strongest, with the highest sum of
+    /// [`Hop::weight`]. There is no maximum number of hops; a connection
+    /// only on tracks with more than three artists is never used. `None` if
     /// either artist is not in the network.
-    pub fn path(&self, from: DiscogsId, to: DiscogsId) -> Option<Path<'_>> {
+    ///
+    /// The search goes breadth-first from both artists at once, a whole
+    /// layer at a time, always on the side with the smaller layer, until
+    /// the two meet.
+    pub fn search(&self, from: DiscogsId, to: DiscogsId) -> Option<Search<'_>> {
         let from = *self.by_id.get(&from)?;
         let to = *self.by_id.get(&to)?;
+        let mut sides = [Side::new(from), Side::new(to)];
+        let mut trace = Trace::new(from, to);
 
-        // Breadth-first search; `via[n]` is the connection through which n was reached.
-        let mut via: Vec<Option<usize>> = vec![None; self.ids.len()];
-        let mut seen = vec![false; self.ids.len()];
-        let mut queue = VecDeque::from([from]);
-        seen[from as usize] = true;
-        while let Some(artist) = queue.pop_front() {
-            if artist == to {
-                break;
+        let meeting = if from == to {
+            Some(from)
+        } else {
+            loop {
+                if sides.iter().any(|side| side.layer.is_empty()) {
+                    break None;
+                }
+                let smaller = usize::from(sides[1].layer.len() < sides[0].layer.len());
+                self.expand(&mut sides[smaller], &mut trace);
+                let (side, other) = (&sides[smaller], &sides[1 - smaller]);
+                // The new layer is the first to touch the other side, so
+                // every artist where they touch lies on a shortest path;
+                // the strongest such path wins. Ties go to the first.
+                let best = side
+                    .layer
+                    .iter()
+                    .filter_map(|&artist| {
+                        let there = other.reached.get(&artist)?;
+                        Some((side.reached[&artist].strength + there.strength, artist))
+                    })
+                    .reduce(|best, next| if next.0 > best.0 { next } else { best });
+                if let Some((_, artist)) = best {
+                    break Some(artist);
+                }
             }
+        };
+
+        let path = meeting.map(|meeting| {
+            // From `from` to where the two met, then on to `to`.
+            let (mut artists, mut slots) = sides[0].path_back(self, meeting);
+            artists.reverse();
+            slots.reverse();
+            let (to_artists, to_slots) = sides[1].path_back(self, meeting);
+            artists.extend(&to_artists[1..]);
+            slots.extend(to_slots);
+            Path {
+                artists: artists.into_iter().map(|a| self.artist_at(a)).collect(),
+                hops: slots.into_iter().map(|slot| self.hop_at(slot)).collect(),
+            }
+        });
+        Some(Search {
+            path,
+            checked: trace.checked,
+            visited: trace.visited(self),
+        })
+    }
+
+    /// Reaches the next layer of `side` from its current one.
+    fn expand(&self, side: &mut Side, trace: &mut Trace) {
+        let depth = side.depth + 1;
+        let mut next_layer = Vec::new();
+        for &artist in &side.layer {
+            let strength = side.reached[&artist].strength;
             for slot in self.slots_of(artist) {
                 if self.large_tracks_only[slot] {
                     continue;
                 }
                 let next = self.neighbors[slot];
-                if !seen[next as usize] {
-                    seen[next as usize] = true;
-                    via[next as usize] = Some(slot);
-                    queue.push_back(next);
+                // Count every connection once: not again back to the layer
+                // before, and within one layer only from the lower end.
+                let looked_at_before = side.reached.get(&next).is_some_and(|known| {
+                    known.depth + 2 == depth || (known.depth + 1 == depth && next < artist)
+                });
+                if !looked_at_before {
+                    trace.checked += 1;
+                }
+                let reached = Reached {
+                    depth,
+                    strength: strength + u64::from(self.weights[slot]),
+                    via: Some(slot as u32),
+                };
+                match side.reached.entry(next) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(reached);
+                        next_layer.push(next);
+                        trace.reach(next, self.slots_of(next).len());
+                    }
+                    // Reached before in this same layer: keep the strongest
+                    // path there.
+                    Entry::Occupied(mut entry) => {
+                        let known = entry.get_mut();
+                        if known.depth == depth && reached.strength > known.strength {
+                            *known = reached;
+                        }
+                    }
                 }
             }
         }
-        if !seen[to as usize] {
-            return None;
-        }
-
-        // Walk back from `to` to `from`.
-        let mut path_artists = vec![to];
-        let mut slots = Vec::new();
-        let mut artist = to;
-        while artist != from {
-            let slot = via[artist as usize].expect("every reached artist has a connection");
-            artist = self.owner_of_slot(slot);
-            path_artists.push(artist);
-            slots.push(slot);
-        }
-        path_artists.reverse();
-        slots.reverse();
-
-        let hops = slots.into_iter().map(|slot| self.hop_at(slot)).collect();
-        Some(Path {
-            artists: path_artists
-                .into_iter()
-                .map(|n| self.artist_at(n))
-                .collect(),
-            hops,
-        })
+        side.depth = depth;
+        side.layer = next_layer;
     }
 
     fn aliases_of(&self, artist: usize) -> &[String] {
@@ -401,6 +473,123 @@ impl Network {
             .offsets
             .partition_point(|&offset| offset as usize <= slot)
             - 1) as ArtistIndex
+    }
+}
+
+/// One side of a [`Network::search`]: everything reached from one artist.
+struct Side {
+    /// Every artist this side reached, and how.
+    reached: HashMap<ArtistIndex, Reached>,
+    /// The artists reached last, `depth` hops away.
+    layer: Vec<ArtistIndex>,
+    depth: u32,
+}
+
+/// How a [`Side`] reached an artist.
+struct Reached {
+    /// Number of hops from where the side started.
+    depth: u32,
+    /// The highest sum of weights of a path there in `depth` hops.
+    strength: u64,
+    /// The slot through which that path comes in; `None` for the start.
+    via: Option<u32>,
+}
+
+impl Side {
+    /// A side that has only reached `start`.
+    fn new(start: ArtistIndex) -> Side {
+        let reached = Reached {
+            depth: 0,
+            strength: 0,
+            via: None,
+        };
+        Side {
+            reached: HashMap::from([(start, reached)]),
+            layer: vec![start],
+            depth: 0,
+        }
+    }
+
+    /// The strongest path from `artist` back to where this side started:
+    /// the artists,
+    /// and the slots between them (`slots[i]` connects `artists[i]` and
+    /// `artists[i + 1]`).
+    fn path_back(&self, network: &Network, artist: ArtistIndex) -> (Vec<ArtistIndex>, Vec<usize>) {
+        let (mut artists, mut slots) = (vec![artist], Vec::new());
+        let mut artist = artist;
+        while let Some(slot) = self.reached[&artist].via {
+            let slot = slot as usize;
+            artist = network.owner_of_slot(slot);
+            artists.push(artist);
+            slots.push(slot);
+        }
+        (artists, slots)
+    }
+}
+
+/// What a [`Network::search`] looked at, for the search animation.
+struct Trace {
+    /// Number of connections looked at; see [`Search::checked`].
+    checked: u64,
+    /// The two artists searched between, never named.
+    ends: [ArtistIndex; 2],
+    /// Number of artists reached so far, by both sides.
+    reached_count: u64,
+    /// The best-connected artists reached: (connections, `Reverse` of
+    /// when, artist). The least connected of them on top.
+    best: BinaryHeap<Reverse<(usize, Reverse<u64>, ArtistIndex)>>,
+}
+
+impl Trace {
+    /// Nothing looked at yet, on a search from `from` to `to`.
+    fn new(from: ArtistIndex, to: ArtistIndex) -> Trace {
+        Trace {
+            checked: 0,
+            ends: [from, to],
+            reached_count: 0,
+            best: BinaryHeap::with_capacity(VISITED_NAMES + 1),
+        }
+    }
+
+    /// One side of the search reached `artist`, who has `connections`
+    /// connections. The other side may reach them too.
+    fn reach(&mut self, artist: ArtistIndex, connections: usize) {
+        self.reached_count += 1;
+        if self.ends.contains(&artist) {
+            return;
+        }
+        let candidate = Reverse((connections, Reverse(self.reached_count), artist));
+        let full = self.best.len() == VISITED_NAMES;
+        // `Reverse`: smaller is better connected.
+        if full && self.best.peek().is_some_and(|least| candidate >= *least) {
+            return;
+        }
+        if self
+            .best
+            .iter()
+            .any(|Reverse((_, _, known))| *known == artist)
+        {
+            return;
+        }
+        if full {
+            self.best.pop();
+        }
+        self.best.push(candidate);
+    }
+
+    /// The best-connected artists reached, in the order they were reached,
+    /// each name once: namesakes would look like one artist twice.
+    fn visited<'a>(&self, network: &'a Network) -> Vec<Artist<'a>> {
+        let mut best: Vec<_> = self.best.iter().map(|Reverse(entry)| *entry).collect();
+        best.sort_unstable_by_key(|&(_, Reverse(when), _)| when);
+        let mut visited: Vec<Artist<'a>> = Vec::with_capacity(best.len());
+        for (_, _, artist) in best {
+            let artist = network.artist_at(artist);
+            if !visited.iter().any(|known| known.name == artist.name) {
+                visited.push(artist);
+            }
+        }
+        visited
     }
 }
 

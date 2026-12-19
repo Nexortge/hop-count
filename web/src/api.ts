@@ -24,13 +24,20 @@ export type Link = {
   as?: string
 }
 
-export type PathResult = {
-  artists: Artist[]
-  links: Link[]
+/** What the search looked at on the way, for the search animation. */
+export type SearchTrace = {
+  /** The names of a handful of artists the search looked at. */
   visited: string[]
+  /** Number of connections the search looked at. */
+  checked: number
 }
 
-export type PathResponse = PathResult | { noPath: true }
+export type PathResult = SearchTrace & {
+  artists: Artist[]
+  links: Link[]
+}
+
+export type PathResponse = PathResult | (SearchTrace & { noPath: true })
 
 export async function findArtists(query: string): Promise<Artist[]> {
   return getJson(`/api/artists?q=${encodeURIComponent(query)}`)

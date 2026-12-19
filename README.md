@@ -107,9 +107,21 @@ into memory, looks up the proof tracks of a path in
 `data/build/proofs.sqlite`, and serves the web page from `web/dist/`. See `--help` for other folders or
 another port.
 
+A path is the fewest hops between two artists; of all paths that short, the
+strongest wins: the highest sum of tracks made together over its hops. The
+search goes breadth-first from both artists at once, a whole layer at a time,
+on the side with the smaller layer. There is no maximum number of hops. Besides
+the path, the answer gives the number of connections the search looked at
+(`checked`, each about once) and the names of up to twelve of the
+best-connected artists it reached (`visited`, each name once), for the search
+animation. On the real network (December dump) a search takes about 1 ms;
+the slowest of 150 sample searches took 9 ms.
+
 ## Development
 
 - Tests: `cargo test` (backend) and `npm run typecheck` in `web/`.
+- Search speed on a big made-up network (2 million artists, 8 million
+  connections): `cargo test --release -p graph --test speed -- --ignored --nocapture`.
 - The web page with hot reload: start the server, then `npm run dev` in
   `web/`; API requests are proxied to port 3000.
 - The backend tests run on a **mini Discogs**: small, hand-written dumps in the

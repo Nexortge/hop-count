@@ -59,7 +59,8 @@ feature  guest vocals
     let between_guests = network.connection(2, 3).unwrap();
     assert_eq!(between_guests.kind, Kind::Feature);
     assert!(between_guests.large_tracks_only);
-    assert_eq!(network.path(2, 3).unwrap().artists.len(), 3, "via Host");
+    let path = network.search(2, 3).unwrap().path.unwrap();
+    assert_eq!(path.artists.len(), 3, "via Host");
     assert_eq!(summary.connections, 3, "Host with each guest");
     assert_eq!(
         summary.large_track_connections, 3,
