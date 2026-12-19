@@ -140,7 +140,8 @@ samples of 150 searches the slowest took 9 to 15 ms.
 
 ## Development
 
-- Tests: `cargo test` (backend) and `npm run typecheck` in `web/`.
+- Tests: `cargo test` (backend), and `npm test` and `npm run typecheck` in
+  `web/`.
 - Search speed on a big made-up network (2 million artists, 8 million
   connections): `cargo test --release -p graph --test speed -- --ignored --nocapture`.
 - The web page with hot reload: start the server, then `npm run dev` in
@@ -148,6 +149,12 @@ samples of 150 searches the slowest took 9 to 15 ms.
 - The backend tests run on a **mini Discogs**: small, hand-written dumps in the
   real Discogs format in `fixtures/mini-discogs/`. The tests gzip them like the
   real dumps, run them through the whole ingest and then query the API.
+- The web page tests (Vitest and React Testing Library) render the page
+  against a fake API with fixed answers (`web/src/App.test.tsx`).
+- The look follows the design canvas "Hop Count": its tokens (colors,
+  spacing, radii, text styles) are the Tailwind theme in `web/src/index.css`,
+  and its components are in `web/src/components/`. The fonts are Archivo
+  Black and Geist, served from the page itself (no font CDN).
 
 ## Layout
 

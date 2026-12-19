@@ -41,7 +41,7 @@ The shortest chain of connections between a from-artist and a to-artist. If ther
 _Avoid_: route, chain
 
 **Hop**:
-One step in a path: exactly one connection. In the code and the API, a hop together with its proof track is called a `Link` (`links[i]` lies between `artists[i]` and `artists[i+1]`), after the design component HopLink. That is only a name in the code; in prose it stays "hop" or "connection".
+One step in a path: exactly one connection. In the code and the API, a hop together with its proof track is called a `Link` (`links[i]` lies between `artists[i]` and `artists[i+1]`), after the design component HopLink. That is only a name in the code; in prose it stays "hop" or "connection". The same goes for the other component names taken from the design canvas, such as `PathChain` and `RelationLine`.
 _Avoid_: jump, step, degree
 
 **Proof track**:

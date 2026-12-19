@@ -1,1 +1,282 @@
 @import "tailwindcss";
+@import "@fontsource/archivo-black/400.css";
+@import "@fontsource/geist/400.css";
+@import "@fontsource/geist/500.css";
+
+/*
+ * The design tokens of the "Hop Count" design canvas (ds/hopcount/tokens.json),
+ * as the Tailwind theme. The fonts are the free fallbacks of the design:
+ * Archivo Black for names and the count, Geist for the rest.
+ */
+@theme {
+  --color-*: initial;
+  /* Page background, everywhere. */
+  --color-ground: #0d0d0d;
+  /* What floats or fills a gap: the list under an artist field, the empty cover. */
+  --color-surface-raised: #242322;
+  /* Hairlines between rows; decoration only. */
+  --color-line: #33312f;
+  /* Edge of fields and secondary buttons, and the line when there is no path. */
+  --color-border: #7d7a75;
+  /* Names, tracks and body text; also the primary button and the focus ring. */
+  --color-ink: #e8e7e4;
+  /* Album, year, description, help text. */
+  --color-ink-muted: #a19e99;
+  /* Text on a surface of ink. */
+  --color-on-ink: #0d0d0d;
+  /* The from-artist: the path starts here. Only for the path and its artists. */
+  --color-path-start: #ffb224;
+  /* Halfway the path, in OKLab. */
+  --color-path-mid: #ff822e;
+  /* The to-artist: the path ends here. Not an error color. */
+  --color-path-end: #ff4632;
+  /* Initials on any color of the path. */
+  --color-on-path: #0d0d0d;
+  --color-white: #fff;
+
+  /* Small within a step, large between steps. */
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 16px;
+  --spacing-4: 24px;
+  --spacing-5: 40px;
+  --spacing-6: 64px;
+  --spacing-portrait-sm: 36px;
+  --spacing-portrait-lg: 72px;
+  --spacing-cover: 64px;
+  --spacing-control: 48px;
+  --spacing-path-width: 6px;
+
+  /* An artist is round, a record is square. */
+  --radius-cover: 3px;
+  --radius-panel: 12px;
+  --radius-full: 9999px;
+
+  --shadow-menu: 0 16px 40px #000000b3;
+
+  --font-display: "Archivo Black", "Arial Black", sans-serif;
+  --font-sans: "Geist", "Helvetica Neue", Arial, sans-serif;
+
+  /* Text styles. The names (name-*) and the count are in the display font. */
+  --text-count: 208px;
+  --text-count--line-height: 0.8;
+  --text-count--letter-spacing: -0.04em;
+  --text-count--font-weight: 400;
+  --text-name-lg: 44px;
+  --text-name-lg--line-height: 48px;
+  --text-name-lg--letter-spacing: -0.025em;
+  --text-name-lg--font-weight: 400;
+  --text-name-md: 28px;
+  --text-name-md--line-height: 36px;
+  --text-name-md--letter-spacing: -0.02em;
+  --text-name-md--font-weight: 400;
+  --text-name-sm: 16px;
+  --text-name-sm--line-height: 22px;
+  --text-name-sm--letter-spacing: -0.005em;
+  --text-name-sm--font-weight: 500;
+  --text-relation-lg: 56px;
+  --text-relation-lg--line-height: 60px;
+  --text-relation-lg--letter-spacing: -0.035em;
+  --text-relation-lg--font-weight: 500;
+  --text-relation: 18px;
+  --text-relation--line-height: 24px;
+  --text-relation--letter-spacing: -0.01em;
+  --text-relation--font-weight: 500;
+  --text-title: 22px;
+  --text-title--line-height: 28px;
+  --text-title--letter-spacing: -0.015em;
+  --text-title--font-weight: 500;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-body--letter-spacing: 0;
+  --text-body--font-weight: 400;
+  --text-label: 15px;
+  --text-label--line-height: 20px;
+  --text-label--letter-spacing: 0;
+  --text-label--font-weight: 500;
+  --text-meta: 14px;
+  --text-meta--line-height: 20px;
+  --text-meta--letter-spacing: 0.005em;
+  --text-meta--font-weight: 400;
+}
+
+/* Each text style with its font family, as in the design. */
+@utility type-count {
+  font-family: var(--font-display);
+  font-size: var(--text-count);
+  line-height: var(--text-count--line-height);
+  letter-spacing: var(--text-count--letter-spacing);
+  font-weight: var(--text-count--font-weight);
+}
+@utility type-name-lg {
+  font-family: var(--font-display);
+  font-size: var(--text-name-lg);
+  line-height: var(--text-name-lg--line-height);
+  letter-spacing: var(--text-name-lg--letter-spacing);
+  font-weight: var(--text-name-lg--font-weight);
+}
+@utility type-name-md {
+  font-family: var(--font-display);
+  font-size: var(--text-name-md);
+  line-height: var(--text-name-md--line-height);
+  letter-spacing: var(--text-name-md--letter-spacing);
+  font-weight: var(--text-name-md--font-weight);
+}
+@utility type-name-sm {
+  font-family: var(--font-sans);
+  font-size: var(--text-name-sm);
+  line-height: var(--text-name-sm--line-height);
+  letter-spacing: var(--text-name-sm--letter-spacing);
+  font-weight: var(--text-name-sm--font-weight);
+}
+@utility type-relation-lg {
+  font-family: var(--font-sans);
+  font-size: var(--text-relation-lg);
+  line-height: var(--text-relation-lg--line-height);
+  letter-spacing: var(--text-relation-lg--letter-spacing);
+  font-weight: var(--text-relation-lg--font-weight);
+}
+@utility type-relation {
+  font-family: var(--font-sans);
+  font-size: var(--text-relation);
+  line-height: var(--text-relation--line-height);
+  letter-spacing: var(--text-relation--letter-spacing);
+  font-weight: var(--text-relation--font-weight);
+}
+@utility type-title {
+  font-family: var(--font-sans);
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  letter-spacing: var(--text-title--letter-spacing);
+  font-weight: var(--text-title--font-weight);
+}
+@utility type-body {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  letter-spacing: var(--text-body--letter-spacing);
+  font-weight: var(--text-body--font-weight);
+}
+@utility type-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  letter-spacing: var(--text-label--letter-spacing);
+  font-weight: var(--text-label--font-weight);
+}
+@utility type-meta {
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  letter-spacing: var(--text-meta--letter-spacing);
+  font-weight: var(--text-meta--font-weight);
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html {
+    overflow-y: scroll;
+    background: var(--color-ground);
+    scrollbar-color: var(--color-line) var(--color-ground);
+  }
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+}
+
+/*
+ * The path line: its shape says the kind of connection. A feature is solid,
+ * a production dashed, a member a double line. The colors run from the
+ * from-artist to the to-artist (--from and --to, set per hop).
+ */
+.relation-line {
+  display: block;
+  width: var(--spacing-path-width);
+  height: 100%;
+  min-height: 24px;
+  background: linear-gradient(var(--from), var(--to));
+}
+.relation-line-production {
+  mask: repeating-linear-gradient(#000 0 10px, transparent 10px 16px);
+}
+.relation-line-member {
+  width: calc(var(--spacing-path-width) * 2);
+  mask: linear-gradient(90deg, #000 33.4%, transparent 33.4% 66.6%, #000 66.6%);
+}
+
+/* The empty cover: a plain record. */
+.cover-empty::before,
+.cover-empty::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+.cover-empty::before {
+  inset: 9px;
+  background: var(--color-ground);
+}
+.cover-empty::after {
+  inset: 25px;
+  background: var(--color-border);
+}
+
+/* The no-path cross between the two artists. */
+.no-path-cross {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.no-path-cross::before,
+.no-path-cross::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 15px;
+  width: 32px;
+  height: var(--spacing-path-width);
+  background: var(--color-ink);
+  transform: rotate(45deg);
+}
+.no-path-cross::after {
+  transform: rotate(-45deg);
+}
+
+/* A fresh path draws itself, hop by hop (--i is the hop). */
+.path-animate .relation-line {
+  animation: draw-line 0.32s cubic-bezier(0.3, 0, 0.2, 1) backwards;
+  animation-delay: calc(var(--i) * 0.32s);
+  transform-origin: top;
+}
+.path-animate .hop-link {
+  animation: fade-in 0.3s ease-out backwards;
+  animation-delay: calc(var(--i) * 0.32s + 0.12s);
+}
+@keyframes draw-line {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

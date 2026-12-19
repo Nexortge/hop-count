@@ -4,6 +4,8 @@ export type Artist = {
   id: number
   name: string
   detail: ArtistDetail
+  /** The photo, once the server has one (ticket 12). */
+  image?: string
 }
 
 /** What tells namesakes apart, such as "actief 2006–2024 · 340 releases · o.a. met Rihanna". */
@@ -50,12 +52,16 @@ export type PathResult = SearchTrace & {
 
 export type PathResponse = PathResult | (SearchTrace & { noPath: true })
 
-export async function findArtists(query: string): Promise<Artist[]> {
-  return getJson(`/api/artists?q=${encodeURIComponent(query)}`)
+/** What the web page asks the server. Tests hand the page a fake one. */
+export type HopCountApi = {
+  findArtists(query: string): Promise<Artist[]>
+  findPath(from: number, to: number): Promise<PathResponse>
 }
 
-export async function findPath(from: number, to: number): Promise<PathResponse> {
-  return getJson(`/api/path?from=${from}&to=${to}`)
+/** The real server, over HTTP. */
+export const httpApi: HopCountApi = {
+  findArtists: (query) => getJson(`/api/artists?q=${encodeURIComponent(query)}`),
+  findPath: (from, to) => getJson(`/api/path?from=${from}&to=${to}`),
 }
 
 async function getJson<T>(url: string): Promise<T> {
