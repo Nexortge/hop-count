@@ -1,5 +1,5 @@
 // Seam 2: the web page against a fake API with fixed answers.
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { Artist, HopCountApi, PathResponse } from './api'
@@ -63,6 +63,22 @@ const THREE_HOPS: PathResponse = {
 }
 
 const NO_PATH: PathResponse = { noPath: true, visited: [], checked: 48960 }
+
+const withPhoto = (a: Artist): Artist => ({ ...a, image: `/api/artists/${a.id}/photo` })
+
+/** One hop, with a photo of each artist and the cover of the proof track. */
+const ONE_HOP_PICTURED: PathResponse = {
+  ...ONE_HOP,
+  artists: [withPhoto(DRAKE), withPhoto(KENDRICK)],
+  links: [{ ...ONE_HOP.links[0], cover: '/api/covers/masters/489469' }],
+}
+
+/** The picture with this URL on the page. */
+function picture(src: string) {
+  const image = document.querySelector<HTMLImageElement>(`img[src="${src}"]`)
+  if (!image) throw new Error(`no picture ${src}`)
+  return image
+}
 
 /** The page, with no search animation unless a test asks for one. */
 function renderApp(api: HopCountApi, searchTime = 0) {
@@ -333,6 +349,82 @@ describe('choosing an artist', () => {
     // With both chosen, Enter searches.
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('heading', { name: '1 hop' })).toBeInTheDocument()
+  })
+})
+
+describe('photos and covers', () => {
+  it('show the initials first and fade the photo in once it is there', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
+    await search(user, DRAKE, KENDRICK)
+    const chain = await screen.findByRole('list', { name: 'Pad' })
+    expect(chain).toHaveTextContent('DR')
+    expect(chain).toHaveTextContent('KL')
+    const photo = picture('/api/artists/1/photo')
+    expect(photo).not.toHaveClass('picture-shown')
+
+    fireEvent.load(photo)
+
+    expect(photo).toHaveClass('picture-shown')
+    expect(picture('/api/artists/2/photo')).not.toHaveClass('picture-shown')
+  })
+
+  it('keep the initials when there is no photo', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
+    await search(user, DRAKE, KENDRICK)
+    await screen.findByRole('list', { name: 'Pad' })
+
+    fireEvent.error(picture('/api/artists/1/photo'))
+
+    expect(document.querySelector('img[src="/api/artists/1/photo"]')).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Pad' })).toHaveTextContent('DR')
+  })
+
+  it('show the cover of the proof track over an empty record once it is there', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
+    await search(user, DRAKE, KENDRICK)
+    await screen.findByRole('list', { name: 'Pad' })
+    const cover = picture('/api/covers/masters/489469')
+    expect(cover.closest('.album-cover')).toHaveClass('cover-empty')
+    expect(cover).not.toHaveClass('picture-shown')
+
+    fireEvent.load(cover)
+
+    expect(cover).toHaveClass('picture-shown')
+  })
+
+  it('show an empty record when the cover can not be had', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED }))
+    await search(user, DRAKE, KENDRICK)
+    await screen.findByRole('list', { name: 'Pad' })
+    const cover = picture('/api/covers/masters/489469')
+    const sleeve = cover.closest('.album-cover')
+
+    fireEvent.error(cover)
+
+    expect(document.querySelector('img[src="/api/covers/masters/489469"]')).not.toBeInTheDocument()
+    expect(sleeve).toHaveClass('cover-empty')
+  })
+
+  it('start from the initials again for a new path', async () => {
+    const user = userEvent.setup()
+    const back: PathResponse = { ...ONE_HOP_PICTURED, artists: [withPhoto(KENDRICK), withPhoto(DRAKE)] }
+    renderApp(fakeApi({ '1-2': ONE_HOP_PICTURED, '2-1': back }))
+    await search(user, DRAKE, KENDRICK)
+    await screen.findByRole('list', { name: 'Pad' })
+    fireEvent.load(picture('/api/artists/1/photo'))
+    fireEvent.error(picture('/api/artists/2/photo'))
+
+    await user.click(screen.getByRole('button', { name: 'Zoek vanaf Kendrick Lamar' }))
+    await choose(user, 'naar', DRAKE)
+    await user.click(screen.getByRole('button', { name: 'Zoek pad' }))
+    await screen.findByRole('list', { name: 'Pad' })
+
+    expect(picture('/api/artists/2/photo')).not.toHaveClass('picture-shown')
+    expect(picture('/api/artists/1/photo')).not.toHaveClass('picture-shown')
   })
 })
 

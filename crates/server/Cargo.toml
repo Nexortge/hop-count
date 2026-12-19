@@ -11,7 +11,9 @@ serde.workspace = true
 serde_json.workspace = true
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "fs"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+dotenvy = "0.15"
 tower-http = { version = "0.6", features = ["fs"] }
 
 [dev-dependencies]
@@ -21,3 +23,4 @@ flate2 = "1"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 sha2 = "0.10"
+tokio = { version = "1", features = ["test-util"] }

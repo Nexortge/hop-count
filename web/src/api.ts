@@ -4,7 +4,7 @@ export type Artist = {
   id: number
   name: string
   detail: ArtistDetail
-  /** The photo, once the server has one (ticket 12). */
+  /** The URL of their photo; only the artists of a path have one. */
   image?: string
 }
 
@@ -35,6 +35,8 @@ export type Link = {
   others: number
   /** The alias one of the two was credited under, such as "Viktor Vaughn". */
   as?: string
+  /** The URL of the cover of the album or single with the proof track. */
+  cover?: string
 }
 
 /** What the search looked at on the way, for the search animation. */

@@ -98,6 +98,32 @@ common roles, plus the full count by base role (lower case, without the
 addition in brackets) in `data/build/roles-track-base.tsv` and
 `roles-release-base.tsv`. It takes about a minute and a half.
 
+## Photos and covers (optional)
+
+The dumps have no pictures, so the server asks the Discogs API for the photos
+of the artists in a path and the covers of their proof tracks. For that it
+needs a personal access token:
+
+1. Sign in on [discogs.com](https://www.discogs.com/) and open
+   [Settings → Developers](https://www.discogs.com/settings/developers).
+2. Click **Generate new token** and copy the token.
+3. Copy `.env.example` to `.env` in the root of the repo and put the token
+   after `DISCOGS_TOKEN=`.
+
+The token stays on the server: `.env` is in `.gitignore`, and the browser only
+gets the pictures, never the token. Instead of a token, the consumer key and
+secret of a Discogs app work too (`DISCOGS_CONSUMER_KEY` and
+`DISCOGS_CONSUMER_SECRET`). Without either, the page shows initials and empty
+records.
+
+Each picture is asked for once and then kept in `data/images/` (`--images` for
+another folder), and so is the answer that there is none: delete a file there
+to ask again. The server keeps to the API's limit of 60 requests a minute and
+says who it is with its own User-Agent (`HopCount/<version>`). When Discogs
+can't be reached or says to slow down, nothing is kept and the next view asks
+again. The path shows right away with initials and empty records; the
+pictures fade in as they come.
+
 ## Start the server
 
 ```sh
@@ -151,6 +177,8 @@ samples of 150 searches the slowest took 9 to 15 ms.
   real dumps, run them through the whole ingest and then query the API.
 - The web page tests (Vitest and React Testing Library) render the page
   against a fake API with fixed answers (`web/src/App.test.tsx`).
+- The picture tests (`crates/server/tests/images.rs`) run a fake Discogs API
+  on a local port and count what the server asks it.
 - The look follows the design canvas "Hop Count": its tokens (colors,
   spacing, radii, text styles) are the Tailwind theme in `web/src/index.css`,
   and its components are in `web/src/components/`. The fonts are Archivo

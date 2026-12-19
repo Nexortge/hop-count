@@ -21,6 +21,7 @@ async fn drake_to_kendrick_shows_poetic_justice_with_album_and_year() {
             "album": "Good Kid, M.A.A.d City",
             "year": 2012,
             "others": 0,
+            "cover": "/api/covers/masters/489469",
         })
     );
 }

@@ -13,7 +13,7 @@ export function HopLink({ link, groupOnly }: HopLinkProps) {
   const albumAndYear = [link.album, link.year].filter((part) => part !== undefined && part !== '').join(' · ')
   return (
     <div className="hop-link flex min-w-0 items-start gap-4">
-      <AlbumCover />
+      <AlbumCover src={link.cover} />
       <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
         <p className="type-relation mb-1 text-ink-muted">{LINK_TYPE_WORDS[link.type]}</p>
         {groupOnly ? (

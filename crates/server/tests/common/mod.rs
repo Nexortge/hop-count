@@ -8,12 +8,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderMap, Request, StatusCode};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use http_body_util::BodyExt;
 use serde_json::Value;
+use server::images::{Discogs, Images};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -30,8 +31,14 @@ pub struct Backend {
 
 impl Backend {
     /// Gzips the mini-Discogs fixtures like the real dumps, runs the whole
-    /// ingest and loads the result into the server.
+    /// ingest and loads the result into the server, without a Discogs API
+    /// for images.
     pub fn from_mini_discogs() -> Self {
+        Self::from_mini_discogs_with(None)
+    }
+
+    /// The same, with `discogs` as the API the images come from.
+    pub fn from_mini_discogs_with(discogs: Option<Discogs>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let dumps = dir.path().join("dumps");
         let build = dir.path().join("build");
@@ -39,14 +46,35 @@ impl Backend {
 
         let role_table = fixtures_dir().join("role-table.txt");
         ingest::run_all(&dumps, &build, &role_table, |_| {}).unwrap();
-        let app = server::router_from_build_dir(&build, None).unwrap();
+        let app = Self::start(dir.path(), discogs);
 
         Backend { dir, app }
+    }
+
+    /// Starts the server again on the same build and image cache, with
+    /// `discogs` as the API the images come from.
+    pub fn restart(&mut self, discogs: Option<Discogs>) {
+        self.app = Self::start(self.dir.path(), discogs);
+    }
+
+    fn start(dir: &Path, discogs: Option<Discogs>) -> Router {
+        let images = Images::new(dir.join("images"), discogs);
+        server::router_from_build_dir(&dir.join("build"), images, None).unwrap()
     }
 
     /// The ingest's build directory, with the network and the overviews.
     pub fn build_dir(&self) -> PathBuf {
         self.dir.path().join("build")
+    }
+
+    /// Sends a GET request and returns the status, headers and body as is.
+    pub async fn get_raw(&self, uri: &str) -> (StatusCode, HeaderMap, Bytes) {
+        let request = Request::get(uri).body(Body::empty()).unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, headers, bytes)
     }
 
     /// Sends a GET request to the API and returns the status and JSON.

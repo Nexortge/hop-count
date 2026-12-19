@@ -6,41 +6,56 @@
 //!   first; `detail` is `{ releases, from?, to?, partner? }`
 //! - `GET /api/path?from=<id>&to=<id>` → `{ artists, links, visited, checked }` or
 //!   `{ noPath: true, visited, checked }`; with the proof track of each hop
-//!   from [`graph::Proofs`]
+//!   from [`graph::Proofs`]. The artists of a path have an `image` and the
+//!   links a `cover`: the URL of one of the routes below
+//! - `GET /api/artists/<id>/photo`, `GET /api/covers/masters/<id>` and
+//!   `GET /api/covers/releases/<id>` → the picture, or 404 if there is none
+//!   (503 if Discogs can't be asked right now); see [`images`]
+
+pub mod images;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context;
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use graph::{DiscogsId, Network, Proof, Proofs};
+use images::{Images, Lookup, Subject};
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
 
 /// Loads the network and opens the proof tracks from the ingest's build
 /// directory, and creates the router. With `web_dist`, the server also
 /// serves the built frontend.
-pub fn router_from_build_dir(build_dir: &Path, web_dist: Option<&Path>) -> anyhow::Result<Router> {
+pub fn router_from_build_dir(
+    build_dir: &Path,
+    images: Images,
+    web_dist: Option<&Path>,
+) -> anyhow::Result<Router> {
     let cannot_load = |path: &Path| format!("cannot load {}; run the ingest first", path.display());
     let network_path = build_dir.join(graph::NETWORK_FILE);
     let network = Network::load(&network_path).with_context(|| cannot_load(&network_path))?;
     let proofs_path = build_dir.join(graph::PROOFS_FILE);
     let proofs = Proofs::open(&proofs_path).with_context(|| cannot_load(&proofs_path))?;
-    Ok(router(network, proofs, web_dist))
+    Ok(router(network, proofs, images, web_dist))
 }
 
-/// The router around a loaded network and its proof tracks.
-pub fn router(network: Network, proofs: Proofs, web_dist: Option<&Path>) -> Router {
+/// The router around a loaded network, its proof tracks and the pictures.
+pub fn router(network: Network, proofs: Proofs, images: Images, web_dist: Option<&Path>) -> Router {
     let api = Router::new()
         .route("/api/artists", get(find_artists))
         .route("/api/path", get(find_path))
+        .route("/api/artists/{id}/photo", get(artist_photo))
+        .route("/api/covers/masters/{id}", get(master_cover))
+        .route("/api/covers/releases/{id}", get(release_cover))
         .with_state(Arc::new(Loaded {
             network,
             proofs: Mutex::new(proofs),
+            images,
         }));
     match web_dist {
         Some(dist) => api.fallback_service(
@@ -55,6 +70,7 @@ struct Loaded {
     network: Network,
     /// A SQLite connection is used by one request at a time.
     proofs: Mutex<Proofs>,
+    images: Images,
 }
 
 type Shared = State<Arc<Loaded>>;
@@ -64,6 +80,10 @@ struct ArtistJson {
     id: DiscogsId,
     name: String,
     detail: DetailJson,
+    /// The URL of their photo; only for the artists of a path, as the
+    /// suggestions while typing would ask Discogs for too many.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image: Option<String>,
 }
 
 /// What tells namesakes apart; the web page makes a line of it, such as
@@ -96,6 +116,15 @@ impl ArtistJson {
                 to: detail.years.map(|(_, to)| to),
                 partner: detail.partner.map(|partner| partner.name.to_owned()),
             },
+            image: None,
+        }
+    }
+
+    /// The same artist, with the URL of their photo.
+    fn with_photo(self) -> Self {
+        ArtistJson {
+            image: Some(Subject::Artist(self.id).url()),
+            ..self
         }
     }
 }
@@ -117,6 +146,10 @@ struct LinkJson {
     /// the second artist's alias if both were.
     #[serde(rename = "as", skip_serializing_if = "Option::is_none")]
     credited_as: Option<String>,
+    /// The URL of the cover: of the master if the proof track has one, else
+    /// of the release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover: Option<String>,
 }
 
 impl From<Proof> for LinkJson {
@@ -129,6 +162,11 @@ impl From<Proof> for LinkJson {
             year: proof.year,
             others: proof.others,
             credited_as: proof.to_as.or(proof.from_as),
+            cover: match (proof.master, proof.release) {
+                (Some(master), _) => Some(Subject::Master(master).url()),
+                (None, Some(release)) => Some(Subject::Release(release).url()),
+                (None, None) => None,
+            },
         }
     }
 }
@@ -200,7 +238,7 @@ async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Res
                 artists: path
                     .artists
                     .into_iter()
-                    .map(|artist| ArtistJson::new(network, artist))
+                    .map(|artist| ArtistJson::new(network, artist).with_photo())
                     .collect(),
                 links,
             },
@@ -234,6 +272,38 @@ fn links(loaded: &Loaded, path: &graph::Path<'_>) -> anyhow::Result<Vec<LinkJson
             Ok(LinkJson::from(proof))
         })
         .collect()
+}
+
+async fn artist_photo(State(loaded): Shared, UrlPath(id): UrlPath<DiscogsId>) -> Response {
+    picture(&loaded, Subject::Artist(id)).await
+}
+
+async fn master_cover(State(loaded): Shared, UrlPath(id): UrlPath<u32>) -> Response {
+    picture(&loaded, Subject::Master(id)).await
+}
+
+async fn release_cover(State(loaded): Shared, UrlPath(id): UrlPath<u32>) -> Response {
+    picture(&loaded, Subject::Release(id)).await
+}
+
+/// A picture as an HTTP answer.
+async fn picture(loaded: &Loaded, subject: Subject) -> Response {
+    match loaded.images.get(subject).await {
+        Lookup::Found(image) => (
+            [
+                (header::CONTENT_TYPE, image.content_type),
+                // The server keeps it; the browser may too, for a week.
+                (header::CACHE_CONTROL, "public, max-age=604800"),
+            ],
+            image.bytes,
+        )
+            .into_response(),
+        Lookup::NotFound => error(StatusCode::NOT_FOUND, "no picture".into()),
+        Lookup::Unavailable => error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Discogs can't be asked right now; try again later".into(),
+        ),
+    }
 }
 
 fn error(status: StatusCode, message: String) -> Response {
