@@ -628,10 +628,11 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* Its width includes its padding (Tailwind sizes every box that way). */
 .route-table .route-tracks {
   right: 0;
-  width: var(--tracks-width);
-  min-width: var(--tracks-width);
+  width: calc(var(--tracks-width) + var(--spacing-3));
+  min-width: calc(var(--tracks-width) + var(--spacing-3));
   padding-right: var(--spacing-3);
   border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
 }
