@@ -8,13 +8,20 @@ export type Artist = {
 
 export type LinkType = 'feature' | 'production' | 'member'
 
+/** A hop with its proof track: `links[i]` lies between `artists[i]` and `artists[i + 1]`. */
 export type Link = {
   type: LinkType
+  /** The track; the album for a producer of a whole album; the group for a member who made no track with it. */
   title: string
+  /** The credit as printed on the record, such as "Featuring". */
   credit: string
+  /** The album the track is on; absent if the proof is not a track. */
   album?: string
   year?: number
+  /** Number of other tracks the two made together. */
   others: number
+  /** The alias one of the two was credited under, such as "Viktor Vaughn". */
+  as?: string
 }
 
 export type PathResult = {

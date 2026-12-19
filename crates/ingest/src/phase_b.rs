@@ -17,10 +17,10 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
-use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, TrackId};
+use graph::{CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, PROOFS_FILE, Proofs, TrackId};
 
 use crate::artists::{AliasClusters, ArtistsDump, display_name};
-use crate::composers::{CLASSICAL_COMPOSERS_FILE, Composers};
+use crate::composers::{CLASSICAL_COMPOSERS_FILE, ComposerCount, Composers};
 use crate::filters;
 use crate::raw::{RawCredit, RawRecord, RawRelease, RawTrack, read_raw};
 use crate::role_table::{JoinKind, RoleKind, RoleTable, normalize_join};
@@ -62,20 +62,28 @@ pub struct BuildSummary {
 }
 
 /// Builds the network from the intermediate file in `build_dir` with the
-/// rules of `role_table`, and stores it there, together with the overviews
-/// of unclassified roles and joins and of classical composers.
+/// rules of `role_table`, and stores it there, together with the proof
+/// tracks and the overviews of unclassified roles and joins and of
+/// classical composers.
 pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result<BuildSummary> {
     let raw_path = build_dir.join(crate::raw::RAW_FILE);
     let clusters = AliasClusters::read(&raw_path)?;
-    // A first round over the releases: who is a composer.
-    let composers = Composers::count_and_write(
-        &raw_path,
-        role_table,
-        &build_dir.join(CLASSICAL_COMPOSERS_FILE),
-    )?;
+    // A first round over the releases: who is a composer, and how well
+    // known each master is.
+    let mut composer_count = ComposerCount::default();
+    let mut masters = MasterReleases::default();
+    read_raw(&raw_path, |record| {
+        if let RawRecord::Release(release) = record {
+            composer_count.add(&release, role_table);
+            masters.add(&release);
+        }
+        Ok(())
+    })?;
+    let composers = composer_count.finish(&build_dir.join(CLASSICAL_COMPOSERS_FILE))?;
+
     let mut builder = NetworkBuilder::new();
     let mut artists = ArtistsDump::new(&clusters);
-    let mut rules = Rules::new(role_table, &clusters, &composers);
+    let mut rules = Rules::new(role_table, &clusters, &composers, &masters);
     // Phase A writes the artists first; members are connected once they
     // are all in.
     let mut members_connected = false;
@@ -104,8 +112,9 @@ pub fn build_network(build_dir: &Path, role_table: &RoleTable) -> anyhow::Result
     }
     artists.finish(&mut builder);
 
-    let network = builder.build();
+    let (network, proofs) = builder.build();
     network.save(&build_dir.join(graph::NETWORK_FILE))?;
+    Proofs::write(&build_dir.join(PROOFS_FILE), proofs)?;
     rules
         .unclassified_roles
         .write_tsv(&build_dir.join(UNCLASSIFIED_ROLES_FILE), "role")?;
@@ -166,6 +175,7 @@ struct Rules<'a> {
     table: &'a RoleTable,
     clusters: &'a AliasClusters,
     composers: &'a Composers,
+    masters: &'a MasterReleases,
     /// Base roles not in the table, counted per credit.
     unclassified_roles: Tally,
     /// Normalized joins not in the table, counted per artist after the join.
@@ -175,11 +185,17 @@ struct Rules<'a> {
 }
 
 impl<'a> Rules<'a> {
-    fn new(table: &'a RoleTable, clusters: &'a AliasClusters, composers: &'a Composers) -> Self {
+    fn new(
+        table: &'a RoleTable,
+        clusters: &'a AliasClusters,
+        composers: &'a Composers,
+        masters: &'a MasterReleases,
+    ) -> Self {
         Rules {
             table,
             clusters,
             composers,
+            masters,
             unclassified_roles: Tally::default(),
             unclassified_joins: Tally::default(),
             composers_left_out: 0,
@@ -239,6 +255,7 @@ impl<'a> Rules<'a> {
         // Track credits go first: a pair already connected on a track of
         // this release is not connected again at release level.
         let work = Work::of(release);
+        let releases = self.masters.releases_of(release);
         let mut on_tracks = HashSet::new();
         for (track, cast) in release.tracks.iter().zip(&track_casts) {
             let track_id = work.track(&track.title);
@@ -247,6 +264,9 @@ impl<'a> Rules<'a> {
                 credit: String::new(),
                 album: Some(release.title.clone()),
                 year: release.year,
+                master: release.master,
+                release: Some(release.id),
+                master_releases: releases,
                 credited_as: Vec::new(),
             };
             for pair in pairs(cast, Level::Track) {
@@ -263,6 +283,9 @@ impl<'a> Rules<'a> {
             credit: String::new(),
             album: None,
             year: release.year,
+            master: release.master,
+            release: Some(release.id),
+            master_releases: releases,
             credited_as: Vec::new(),
         };
         let whole = work.whole();
@@ -319,6 +342,29 @@ impl<'a> Rules<'a> {
             cast.push(Credited::new(self.clusters, credit, part, role));
         }
         cast
+    }
+}
+
+/// How many releases each master has: how well known its tracks are.
+#[derive(Default)]
+struct MasterReleases {
+    releases: HashMap<u32, u32>,
+}
+
+impl MasterReleases {
+    fn add(&mut self, release: &RawRelease) {
+        if let Some(master) = release.master {
+            *self.releases.entry(master).or_default() += 1;
+        }
+    }
+
+    /// The number of releases of the master of this release; 1 if it has
+    /// no master.
+    fn releases_of(&self, release: &RawRelease) -> u32 {
+        release
+            .master
+            .and_then(|master| self.releases.get(&master).copied())
+            .unwrap_or(1)
     }
 }
 

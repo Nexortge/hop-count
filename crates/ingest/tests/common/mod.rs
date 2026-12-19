@@ -72,6 +72,15 @@ impl Dumps {
     pub fn read(&self) -> anyhow::Result<ingest::ReadSummary> {
         ingest::read(&self.dumps_dir(), &self.build_dir(), |_| {})
     }
+
+    /// The proof track phase B stored for two artists.
+    pub fn proof(&self, a: u32, b: u32) -> graph::Proof {
+        graph::Proofs::open(&self.build_dir().join(graph::PROOFS_FILE))
+            .unwrap()
+            .proof(a, b)
+            .unwrap()
+            .unwrap_or_else(|| panic!("no proof track for {a} and {b}"))
+    }
 }
 
 fn sha256(path: &Path) -> String {

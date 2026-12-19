@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { findArtists, findPath, type Artist, type PathResponse } from './api'
+import { findArtists, findPath, type Artist, type Link, type LinkType, type PathResponse } from './api'
 
 export function App() {
   const [from, setFrom] = useState<Artist | null>(null)
@@ -45,10 +45,46 @@ function PathText({ result }: { result: PathResponse }) {
   const hops = result.links.length
   const names = result.artists.map((artist) => artist.name).join(' → ')
   return (
-    <p role="status">
-      {names}, {hops} {hops === 1 ? 'hop' : 'hops'}
-    </p>
+    <section>
+      <p role="status">
+        {names}, {hops} {hops === 1 ? 'hop' : 'hops'}
+      </p>
+      <ol>
+        {result.links.map((link, i) => (
+          <li key={i}>
+            {result.artists[i].name} → {result.artists[i + 1].name}:{' '}
+            <ProofText link={link} between={[result.artists[i], result.artists[i + 1]]} />
+          </li>
+        ))}
+      </ol>
+    </section>
   )
+}
+
+const LINK_TYPE_NAMES: Record<LinkType, string> = {
+  feature: 'feature',
+  production: 'productie',
+  member: 'bandlid',
+}
+
+/** The proof track of one hop, such as "feature · Poetic Justice (Featuring) · Good Kid, M.A.A.d City, 2012 · +7 andere nummers". */
+function ProofText({ link, between }: { link: Link; between: [Artist, Artist] }) {
+  // A member who made no track with the group has the group itself as proof.
+  const isGroupOnly =
+    link.type === 'member' && !link.album && between.some((artist) => artist.name === link.title)
+  const parts = [LINK_TYPE_NAMES[link.type]]
+  if (isGroupOnly) {
+    parts.push(`lid van ${link.title}`)
+  } else {
+    parts.push(link.credit ? `${link.title} (${link.credit})` : link.title)
+    const albumAndYear = [link.album, link.year].filter((part) => part !== undefined).join(', ')
+    if (albumAndYear) parts.push(albumAndYear)
+  }
+  if (link.as) parts.push(`als ${link.as}`)
+  if (link.others > 0) {
+    parts.push(`+${link.others} ${link.others === 1 ? 'ander nummer' : 'andere nummers'}`)
+  }
+  return <span>{parts.join(' · ')}</span>
 }
 
 type ArtistPickerProps = {

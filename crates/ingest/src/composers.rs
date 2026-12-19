@@ -1,6 +1,6 @@
 //! Who counts as a composer on classical releases, also where Discogs
 //! leaves out the "Composed By" credit (ticket 16): phase B counts that in
-//! a first round over the releases.
+//! its first round over the releases ([`ComposerCount`]).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufWriter, Write};
@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Context;
 
 use crate::filters::{composed_by, extra_artists, is_classical, performers};
-use crate::raw::{RawRecord, RawRelease, read_raw};
+use crate::raw::RawRelease;
 use crate::role_table::RoleTable;
 
 /// File name of the overview of artists credited "Composed By" on classical
@@ -33,35 +33,6 @@ pub struct Composers {
 }
 
 impl Composers {
-    /// Counts in the intermediate file at `raw_path` on how many classical
-    /// releases each artist composed and performed, with the performing
-    /// roles of `table`. Writes that count to `overview` (see
-    /// [`CLASSICAL_COMPOSERS_FILE`]) and returns who counts as a composer.
-    pub fn count_and_write(
-        raw_path: &Path,
-        table: &RoleTable,
-        overview: &Path,
-    ) -> anyhow::Result<Self> {
-        let mut count = ComposerCount::default();
-        read_raw(raw_path, |record| {
-            if let RawRecord::Release(release) = record {
-                count.add(&release, table);
-            }
-            Ok(())
-        })?;
-        count.write_tsv(overview)?;
-        Ok(Composers {
-            known: count
-                .artists
-                .into_iter()
-                .filter(|(_, artist)| {
-                    artist.composed >= COMPOSER_RELEASES && artist.composed > artist.performed
-                })
-                .map(|(id, _)| id)
-                .collect(),
-        })
-    }
-
     /// Whether this artist counts as a composer.
     pub fn contains(&self, artist: u32) -> bool {
         self.known.contains(&artist)
@@ -76,7 +47,7 @@ impl Composers {
 /// Per artist on classical releases: on how many they composed and on how
 /// many they performed.
 #[derive(Default)]
-struct ComposerCount {
+pub struct ComposerCount {
     artists: HashMap<u32, ClassicalArtist>,
 }
 
@@ -88,7 +59,8 @@ struct ClassicalArtist {
 }
 
 impl ComposerCount {
-    fn add(&mut self, release: &RawRelease, table: &RoleTable) {
+    /// Counts a release, with the performing roles of `table`.
+    pub fn add(&mut self, release: &RawRelease, table: &RoleTable) {
         if !is_classical(release) {
             return;
         }
@@ -109,6 +81,22 @@ impl ComposerCount {
             counts.composed += u32::from(composed.contains(&artist));
             counts.performed += u32::from(performed.contains(&artist));
         }
+    }
+
+    /// Writes the count to `overview` (see [`CLASSICAL_COMPOSERS_FILE`]) and
+    /// returns who counts as a composer.
+    pub fn finish(self, overview: &Path) -> anyhow::Result<Composers> {
+        self.write_tsv(overview)?;
+        Ok(Composers {
+            known: self
+                .artists
+                .into_iter()
+                .filter(|(_, artist)| {
+                    artist.composed >= COMPOSER_RELEASES && artist.composed > artist.performed
+                })
+                .map(|(id, _)| id)
+                .collect(),
+        })
     }
 
     /// Writes `composed<TAB>performed<TAB>id<TAB>name` lines for the

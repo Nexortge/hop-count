@@ -52,6 +52,15 @@ This runs both phases and writes the result to `data/build/`:
   conducted more often, so he keeps his connections. The weight of a
   connection is the number of different tracks the two made together;
   versions of one track (same master and track title) count once.
+  Phase B also picks the proof track of every connection and writes them
+  to `data/build/proofs.sqlite`: the best-known track the two made together,
+  that is the one whose master has the most releases (on a tie, the
+  earliest). A track goes before a production credited for a whole album; a
+  member who made no track with their group has the group as proof. Open
+  the file with any SQLite tool: one row per pair of artists, by Discogs id
+  (`a` is the lower id), with title, credit, album, year, kind, the aliases
+  they were credited under, the number of other tracks, and the master and
+  release.
 
 Pick other folders with `--dumps` and `--build`, and another role table with
 `--roles`.
@@ -94,7 +103,8 @@ cargo run --release -p server
 ```
 
 Then open <http://localhost:3000>. The server loads `data/build/network.bin`
-and serves the web page from `web/dist/`. See `--help` for other folders or
+into memory, looks up the proof tracks of a path in
+`data/build/proofs.sqlite`, and serves the web page from `web/dist/`. See `--help` for other folders or
 another port.
 
 ## Development

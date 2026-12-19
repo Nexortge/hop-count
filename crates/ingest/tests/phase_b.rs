@@ -104,7 +104,7 @@ fn a_producer_on_a_track_and_on_the_release_counts_once() {
     let connection = network.connection(1, 2).unwrap();
     assert_eq!(connection.kind, Kind::Production);
     assert_eq!(connection.weight, 1);
-    assert_eq!(connection.evidence.title, "Produced");
+    assert_eq!(dumps.proof(1, 2).title, "Produced");
 }
 
 #[test]
@@ -146,4 +146,70 @@ fn a_mistake_in_the_role_table_names_the_line() {
         assert!(message.contains(expected), "{message}");
         assert!(message.contains("test-role-table.txt"), "{message}");
     }
+}
+
+#[test]
+fn the_proof_track_is_stored_with_master_and_release_for_the_cover() {
+    let releases = r#"<releases>
+<release id="100"><artists><artist><id>1</id><name>Host</name></artist></artists><title>Single</title>
+<released>2001-06-01</released><master_id is_main_release="true">500</master_id>
+<tracklist><track><position>A</position><title>Hit</title><extraartists>
+<artist><id>2</id><name>Guest A</name><role>Featuring</role></artist>
+</extraartists></track></tracklist></release>
+</releases>"#;
+    let dumps = Dumps::new(ARTISTS, MASTERS, releases);
+    dumps.read().unwrap();
+
+    build(&dumps, ROLE_TABLE);
+
+    // Asked the other way round, the proof is the same.
+    assert_eq!(
+        dumps.proof(2, 1),
+        graph::Proof {
+            from: 2,
+            to: 1,
+            kind: Kind::Feature,
+            title: "Hit".to_owned(),
+            credit: "Featuring".to_owned(),
+            album: Some("Single".to_owned()),
+            year: Some(2001),
+            others: 0,
+            from_as: None,
+            to_as: None,
+            master: Some(500),
+            release: Some(100),
+        }
+    );
+}
+
+#[test]
+fn a_track_is_better_proof_than_a_whole_album() {
+    // Guest A produced the whole of a well-known album (two releases of
+    // master 600) and one track of a lesser-known one.
+    let album_producer = |id: u32| {
+        format!(
+            r#"<release id="{id}"><artists><artist><id>1</id><name>Host</name></artist></artists><title>Famous Album</title>
+<extraartists><artist><id>2</id><name>Guest A</name><role>Producer</role></artist></extraartists>
+<master_id is_main_release="false">600</master_id>
+<tracklist><track><position>1</position><title>Opener</title></track></tracklist></release>"#
+        )
+    };
+    let releases = format!(
+        r#"<releases>{}{}
+<release id="300"><artists><artist><id>1</id><name>Host</name></artist></artists><title>Obscure Album</title>
+<tracklist><track><position>1</position><title>Produced Track</title><extraartists>
+<artist><id>2</id><name>Guest A</name><role>Producer</role></artist>
+</extraartists></track></tracklist></release>
+</releases>"#,
+        album_producer(200),
+        album_producer(201),
+    );
+    let dumps = Dumps::new(ARTISTS, MASTERS, &releases);
+    dumps.read().unwrap();
+
+    build(&dumps, "[roles]\nproduction  producer\n");
+
+    let proof = dumps.proof(1, 2);
+    assert_eq!(proof.title, "Produced Track");
+    assert_eq!(proof.others, 1, "the album counts as one track");
 }

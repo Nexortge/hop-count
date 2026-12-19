@@ -10,13 +10,19 @@ const MASTERS: &str = "<masters></masters>";
 const NO_RELEASES: &str = "<releases></releases>";
 
 fn build(artists: &str, releases: &str) -> (ingest::BuildSummary, Network) {
+    let (summary, network, _) = build_in(artists, releases);
+    (summary, network)
+}
+
+/// Like `build`, and keeps the folder with the build directory.
+fn build_in(artists: &str, releases: &str) -> (ingest::BuildSummary, Network, Dumps) {
     let dumps = Dumps::new(artists, MASTERS, releases);
     dumps.read().unwrap();
     let role_table = dumps.build_dir().join("test-role-table.txt");
     std::fs::write(&role_table, "[roles]\nfeature  featuring\n").unwrap();
     let summary = ingest::build(&dumps.build_dir(), &role_table).unwrap();
     let network = Network::load(&dumps.build_dir().join(graph::NETWORK_FILE)).unwrap();
-    (summary, network)
+    (summary, network, dumps)
 }
 
 fn merged(network: &Network, a: u32, b: u32) -> bool {
@@ -132,12 +138,12 @@ fn a_member_listed_on_both_sides_is_connected_once() {
 <artist><id>2</id><name>Nirvana</name><members><name id="1">Krist Novoselic</name><name id="3">Not In The Dump</name></members></artist>
 </artists>"#;
 
-    let (summary, network) = build(artists, NO_RELEASES);
+    let (summary, network, dumps) = build_in(artists, NO_RELEASES);
 
     let member = network.connection(1, 2).unwrap();
     assert_eq!(member.kind, Kind::Member);
     assert_eq!(member.weight, 1);
-    assert_eq!(member.evidence.title, "Nirvana");
+    assert_eq!(dumps.proof(1, 2).title, "Nirvana");
     assert!(network.artist(3).is_none(), "missing from the artists dump");
     assert_eq!(summary.connections, 1);
 }
@@ -150,9 +156,33 @@ fn a_member_listed_only_on_their_own_side_has_the_group_as_proof() {
 <artist><id>2</id><name>Scream (3)</name></artist>
 </artists>"#;
 
-    let (_, network) = build(artists, NO_RELEASES);
+    let (_, network, dumps) = build_in(artists, NO_RELEASES);
 
     let member = network.connection(1, 2).unwrap();
     assert_eq!(member.kind, Kind::Member);
-    assert_eq!(member.evidence.title, "Scream");
+    assert_eq!(dumps.proof(1, 2).title, "Scream");
+}
+
+#[test]
+fn a_member_who_made_a_track_with_their_group_has_that_track_as_proof() {
+    let artists = r#"<artists>
+<artist><id>1</id><name>Dave Grohl</name><groups><name id="2">Foo Fighters</name></groups></artist>
+<artist><id>2</id><name>Foo Fighters</name><members><name id="1">Dave Grohl</name></members></artist>
+</artists>"#;
+    let releases = r#"<releases>
+<release id="100"><artists><artist><id>2</id><name>Foo Fighters</name></artist></artists><title>Live</title>
+<tracklist><track><position>1</position><title>Everlong</title><extraartists>
+<artist><id>1</id><name>Dave Grohl</name><role>Featuring</role></artist>
+</extraartists></track></tracklist></release>
+</releases>"#;
+
+    let (_, network, dumps) = build_in(artists, releases);
+
+    let member = network.connection(1, 2).unwrap();
+    assert_eq!(member.kind, Kind::Member, "still a member");
+    assert_eq!(member.weight, 2, "being in the group and the track");
+    let proof = dumps.proof(1, 2);
+    assert_eq!(proof.kind, Kind::Member);
+    assert_eq!(proof.title, "Everlong");
+    assert_eq!(proof.others, 0);
 }

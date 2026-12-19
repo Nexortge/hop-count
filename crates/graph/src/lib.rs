@@ -4,6 +4,10 @@
 //! with [`Network::save`]; the server loads it with [`Network::load`] and asks
 //! it two questions: [`Network::find_artists`] and [`Network::path`].
 //!
+//! The proof track of every connection is not in the network, but in a
+//! SQLite file on disk ([`Proofs`]): it is only needed for the few hops of a
+//! path that was found.
+//!
 //! From the outside, artists are addressed by their Discogs id. Internally the
 //! network is a CSR adjacency: flat arrays with, per artist, an offset into
 //! the list of neighbors.
@@ -16,11 +20,15 @@ use std::path::Path as FsPath;
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 
+mod proofs;
+
+pub use proofs::{PROOFS_FILE, Proof, Proofs};
+
 /// File name of the network in the build directory.
 pub const NETWORK_FILE: &str = "network.bin";
 
 const MAGIC: &[u8; 8] = b"HOPNET\0\0";
-const FORMAT_VERSION: u32 = 3;
+const FORMAT_VERSION: u32 = 4;
 
 /// Discogs id of an artist.
 pub type DiscogsId = u32;
@@ -41,20 +49,75 @@ pub enum Kind {
     Member,
 }
 
-/// The track that proves a connection.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Feature, Kind::Production, Kind::Member];
+
+    /// The name in the API and the proof file: "feature", "production" or
+    /// "member".
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Feature => "feature",
+            Kind::Production => "production",
+            Kind::Member => "member",
+        }
+    }
+
+    /// The kind with this [`Kind::name`].
+    pub fn from_name(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
+/// What proves a connection, as the ingest finds it: a track, a release, or
+/// for a member the group. Of all the evidence for a connection, the best
+/// known becomes its proof track (see [`Proof`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Evidence {
+    /// The track, or the release or group if that is the proof.
     pub title: String,
     /// The credit as printed on the record, for example "Featuring".
     pub credit: String,
+    /// The album (release) the track is on; `None` if the proof is not a
+    /// track but the release itself (a producer of the whole album) or a
+    /// group.
     pub album: Option<String>,
     pub year: Option<u16>,
+    /// The Discogs master and release, for the cover.
+    pub master: Option<u32>,
+    pub release: Option<u32>,
+    /// How well known the track is: the number of releases of its master,
+    /// 1 for a release without a master, 0 for a group.
+    pub master_releases: u32,
     /// The artists that were credited under an alias, with that alias.
     pub credited_as: Vec<CreditedAs>,
 }
 
+impl Evidence {
+    /// Whether this is better proof than `other`: a track before a whole
+    /// release or a group, then the track whose master has the most
+    /// releases, then the earliest, then the lowest release id.
+    fn better_than(&self, other: &Evidence) -> bool {
+        self.rank() > other.rank()
+    }
+
+    /// Whether this is a track (or whole release) the two made together,
+    /// rather than a group they are both in.
+    fn is_made_together(&self) -> bool {
+        self.release.is_some()
+    }
+
+    fn rank(&self) -> impl Ord {
+        (
+            self.album.is_some(),
+            self.master_releases,
+            std::cmp::Reverse(self.year.unwrap_or(u16::MAX)),
+            std::cmp::Reverse(self.release.unwrap_or(u32::MAX)),
+        )
+    }
+}
+
 /// An artist credited under one of their aliases.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct CreditedAs {
     /// The Discogs id of the alias, such as that of Viktor Vaughn.
     pub id: DiscogsId,
@@ -93,29 +156,24 @@ pub struct Artist<'a> {
     pub name: &'a str,
 }
 
-/// One hop in a path, or any connection between two artists.
+/// One hop in a path, or any connection between two artists. Its proof
+/// track is in [`Proofs`].
 #[derive(Clone, Copy, Debug)]
-pub struct Hop<'a> {
+pub struct Hop {
     pub kind: Kind,
-    /// Number of different tracks the two artists made together.
+    /// Number of different tracks the two artists made together; being in
+    /// a group counts as one.
     pub weight: u32,
-    pub evidence: &'a Evidence,
     /// The two only share tracks with more than three artists (a posse
     /// cut). Such a connection is kept, but a path never uses it.
     pub large_tracks_only: bool,
-    /// The alias the first artist was credited under, if not the name shown.
-    /// In a path the first artist is `artists[i]`; for
-    /// [`Network::connection`] it is `a`.
-    pub from_as: Option<&'a str>,
-    /// The same for the second artist: `artists[i + 1]`, or `b`.
-    pub to_as: Option<&'a str>,
 }
 
 /// A path: `hops[i]` is the connection between `artists[i]` and `artists[i + 1]`.
 #[derive(Clone, Debug)]
 pub struct Path<'a> {
     pub artists: Vec<Artist<'a>>,
-    pub hops: Vec<Hop<'a>>,
+    pub hops: Vec<Hop>,
 }
 
 /// The loaded network, ready to be searched.
@@ -142,9 +200,6 @@ pub struct Network {
     weights: Vec<u32>,
     /// Per slot: see [`Hop::large_tracks_only`].
     large_tracks_only: Vec<bool>,
-    /// Per slot, an index into `evidence`.
-    slot_evidence: Vec<u32>,
-    evidence: Vec<Evidence>,
     #[serde(skip)]
     by_id: HashMap<DiscogsId, ArtistIndex>,
 }
@@ -209,12 +264,12 @@ impl Network {
 
     /// The connection between two artists, if there is one, including one
     /// that a path doesn't use.
-    pub fn connection(&self, a: DiscogsId, b: DiscogsId) -> Option<Hop<'_>> {
+    pub fn connection(&self, a: DiscogsId, b: DiscogsId) -> Option<Hop> {
         let a = *self.by_id.get(&a)?;
         let b = *self.by_id.get(&b)?;
         self.slots_of(a)
             .find(|&slot| self.neighbors[slot] == b)
-            .map(|slot| self.hop_at(slot, a, b))
+            .map(|slot| self.hop_at(slot))
     }
 
     /// The artist with this Discogs id, if it is in the network. The id of
@@ -300,11 +355,7 @@ impl Network {
         path_artists.reverse();
         slots.reverse();
 
-        let hops = slots
-            .into_iter()
-            .zip(path_artists.windows(2))
-            .map(|(slot, pair)| self.hop_at(slot, pair[0], pair[1]))
-            .collect();
+        let hops = slots.into_iter().map(|slot| self.hop_at(slot)).collect();
         Some(Path {
             artists: path_artists
                 .into_iter()
@@ -330,26 +381,12 @@ impl Network {
         }
     }
 
-    /// The connection at `slot`, between `from` and `to`.
-    fn hop_at(&self, slot: usize, from: ArtistIndex, to: ArtistIndex) -> Hop<'_> {
-        let evidence = &self.evidence[self.slot_evidence[slot] as usize];
-        let credited_as = |artist: ArtistIndex| {
-            evidence
-                .credited_as
-                .iter()
-                .find(|alias| {
-                    self.by_id.get(&alias.id) == Some(&artist)
-                        && alias.name != self.names[artist as usize]
-                })
-                .map(|alias| alias.name.as_str())
-        };
+    /// The connection at `slot`.
+    fn hop_at(&self, slot: usize) -> Hop {
         Hop {
             kind: self.kinds[slot],
             weight: self.weights[slot],
-            evidence,
             large_tracks_only: self.large_tracks_only[slot],
-            from_as: credited_as(from),
-            to_as: credited_as(to),
         }
     }
 
@@ -387,8 +424,19 @@ pub struct NetworkBuilder {
 struct Connection {
     kind: Kind,
     weight: u32,
+    /// The best evidence so far: the proof track.
     evidence: Evidence,
     large_tracks_only: bool,
+    /// One is a member of the other, a group: the kind stays `Member`.
+    member: bool,
+}
+
+impl Connection {
+    /// Number of other tracks the two made together, besides the proof.
+    fn others(&self) -> u32 {
+        let tracks = self.weight - u32::from(self.member);
+        tracks.saturating_sub(u32::from(self.evidence.is_made_together()))
+    }
 }
 
 impl NetworkBuilder {
@@ -430,8 +478,9 @@ impl NetworkBuilder {
     }
 
     /// Connects two artists on `track`. Each time the same two are connected
-    /// on another track, the connection's weight goes up by one; the first
-    /// kind and evidence are kept. Unknown artists are added with `name`.
+    /// on another track, the connection's weight goes up by one. The best
+    /// evidence becomes the proof track (see [`Evidence`]), and the
+    /// connection gets its kind. Unknown artists are added with `name`.
     pub fn connect(
         &mut self,
         a: (DiscogsId, &str),
@@ -440,13 +489,13 @@ impl NetworkBuilder {
         evidence: Evidence,
         track: TrackId,
     ) {
-        self.add_connection(a, b, kind, evidence, track, false);
+        self.add_connection(a, b, kind, evidence, Some(track), false);
     }
 
     /// Like [`NetworkBuilder::connect`], for two artists on a track with
     /// more than three artists. If the two are never connected otherwise,
     /// the connection gets the flag [`Hop::large_tracks_only`]. Once they
-    /// are, the kind and evidence of that other connection win.
+    /// are, only that other evidence can be the proof.
     pub fn connect_on_large_track(
         &mut self,
         a: (DiscogsId, &str),
@@ -455,16 +504,29 @@ impl NetworkBuilder {
         evidence: Evidence,
         track: TrackId,
     ) {
-        self.add_connection(a, b, kind, evidence, track, true);
+        self.add_connection(a, b, kind, evidence, Some(track), true);
     }
 
+    /// Connects a member with their group. Being in the group counts as one
+    /// track made together, and the connection's kind is `Member`, whatever
+    /// track becomes the proof.
+    pub fn connect_member(
+        &mut self,
+        group: (DiscogsId, &str),
+        member: (DiscogsId, &str),
+        evidence: Evidence,
+    ) {
+        self.add_connection(group, member, Kind::Member, evidence, None, false);
+    }
+
+    /// `track` is `None` for a member and their group.
     fn add_connection(
         &mut self,
         (a, a_name): (DiscogsId, &str),
         (b, b_name): (DiscogsId, &str),
         kind: Kind,
         evidence: Evidence,
-        track: TrackId,
+        track: Option<TrackId>,
         large_tracks_only: bool,
     ) {
         let a = self.index_of(a, a_name);
@@ -473,33 +535,50 @@ impl NetworkBuilder {
             return;
         }
         let key = (a.min(b), a.max(b));
-        let new_track = self.tracks.insert((key.0, key.1, track));
-        match self.connections.get_mut(&key) {
-            Some(connection) => {
-                if new_track {
-                    connection.weight += 1;
-                }
-                if connection.large_tracks_only && !large_tracks_only {
-                    connection.large_tracks_only = false;
-                    connection.kind = kind;
-                    connection.evidence = evidence;
-                }
-            }
-            None => {
-                self.connections.insert(
-                    key,
-                    Connection {
-                        kind,
-                        weight: 1,
-                        evidence,
-                        large_tracks_only,
-                    },
-                );
-            }
+        let member = track.is_none();
+        let new_track = match track {
+            Some(track) => self.tracks.insert((key.0, key.1, track)),
+            None => true,
+        };
+        let Some(connection) = self.connections.get_mut(&key) else {
+            self.connections.insert(
+                key,
+                Connection {
+                    kind,
+                    weight: 1,
+                    evidence,
+                    large_tracks_only,
+                    member,
+                },
+            );
+            return;
+        };
+        if member && connection.member {
+            return;
+        }
+        if new_track {
+            connection.weight += 1;
+        }
+        connection.member |= member;
+        // Evidence on a large track never replaces other evidence.
+        let better = match (connection.large_tracks_only, large_tracks_only) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => evidence.better_than(&connection.evidence),
+        };
+        if better {
+            connection.evidence = evidence;
+            connection.kind = kind;
+        }
+        connection.large_tracks_only &= large_tracks_only;
+        if connection.member {
+            connection.kind = Kind::Member;
         }
     }
 
-    pub fn build(self) -> Network {
+    /// The network, and the proof track of every connection, for
+    /// [`Proofs::write`].
+    pub fn build(self) -> (Network, Vec<Proof>) {
         let artist_count = self.ids.len();
 
         // Every connection goes into the adjacency twice: a → b and b → a.
@@ -519,16 +598,20 @@ impl NetworkBuilder {
         let mut kinds = vec![Kind::Feature; slot_count];
         let mut weights = vec![0; slot_count];
         let mut large_tracks_only = vec![false; slot_count];
-        let mut slot_evidence = vec![0; slot_count];
-        let mut evidence = Vec::with_capacity(self.connections.len());
         let mut next = offsets[..artist_count].to_vec();
+
+        let mut alias_ids = self.alias_ids;
+        alias_ids.sort_unstable();
+        alias_ids.dedup();
+        // Every key an artist was added under is their own id or an alias
+        // id, so the builder's index can be reused.
+        let by_id = index_by_id(self.by_id, &self.ids, &alias_ids);
 
         // Fixed order, so the same input produces the same file.
         let mut connections: Vec<_> = self.connections.into_iter().collect();
         connections.sort_unstable_by_key(|(key, _)| *key);
+        let mut proofs = Vec::with_capacity(connections.len());
         for ((a, b), connection) in connections {
-            let evidence_index = evidence.len() as u32;
-            evidence.push(connection.evidence);
             for (from, to) in [(a, b), (b, a)] {
                 let slot = next[from as usize] as usize;
                 next[from as usize] += 1;
@@ -536,19 +619,39 @@ impl NetworkBuilder {
                 kinds[slot] = connection.kind;
                 weights[slot] = connection.weight;
                 large_tracks_only[slot] = connection.large_tracks_only;
-                slot_evidence[slot] = evidence_index;
             }
+            // The alias an artist was credited under, if not the name shown.
+            let credited_as = |artist: ArtistIndex| {
+                connection
+                    .evidence
+                    .credited_as
+                    .iter()
+                    .find(|alias| {
+                        by_id.get(&alias.id) == Some(&artist)
+                            && alias.name != self.names[artist as usize]
+                    })
+                    .map(|alias| alias.name.clone())
+            };
+            proofs.push(Proof {
+                from: self.ids[a as usize],
+                to: self.ids[b as usize],
+                kind: connection.kind,
+                others: connection.others(),
+                from_as: credited_as(a),
+                to_as: credited_as(b),
+                title: connection.evidence.title,
+                credit: connection.evidence.credit,
+                album: connection.evidence.album,
+                year: connection.evidence.year,
+                master: connection.evidence.master,
+                release: connection.evidence.release,
+            });
         }
 
         let (alias_offsets, aliases) = flatten(artist_count, self.aliases);
         let (variation_offsets, variations) = flatten(artist_count, self.variations);
-        let mut alias_ids = self.alias_ids;
-        alias_ids.sort_unstable();
-        alias_ids.dedup();
-        Network {
-            // Every key an artist was added under is their own id or an
-            // alias id, so the builder's index can be reused.
-            by_id: index_by_id(self.by_id, &self.ids, &alias_ids),
+        let network = Network {
+            by_id,
             ids: self.ids,
             names: self.names,
             alias_offsets,
@@ -561,9 +664,8 @@ impl NetworkBuilder {
             kinds,
             weights,
             large_tracks_only,
-            slot_evidence,
-            evidence,
-        }
+        };
+        (network, proofs)
     }
 
     fn index_of(&mut self, id: DiscogsId, name: &str) -> ArtistIndex {
@@ -606,4 +708,47 @@ fn index_by_id(
             .map(|(artist, &id)| (id, artist as ArtistIndex)),
     );
     by_id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn evidence(title: &str, release: Option<u32>) -> Evidence {
+        Evidence {
+            title: title.to_owned(),
+            credit: String::new(),
+            album: release.map(|_| "Album".to_owned()),
+            year: None,
+            master: None,
+            release,
+            master_releases: u32::from(release.is_some()),
+            credited_as: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_group_as_proof_leaves_every_track_made_together_among_the_others() {
+        // The two only share a posse cut; the group is the proof a path can use.
+        let mut builder = NetworkBuilder::new();
+        let (group, member) = ((1, "Group"), (2, "Member"));
+        builder.connect_on_large_track(
+            group,
+            member,
+            Kind::Feature,
+            evidence("Posse Cut", Some(100)),
+            7,
+        );
+        builder.connect_member(group, member, evidence("Group", None));
+
+        let (network, proofs) = builder.build();
+
+        let hop = network.connection(1, 2).unwrap();
+        assert_eq!(
+            (hop.kind, hop.weight, hop.large_tracks_only),
+            (Kind::Member, 2, false)
+        );
+        assert_eq!(proofs[0].title, "Group");
+        assert_eq!(proofs[0].others, 1);
+    }
 }

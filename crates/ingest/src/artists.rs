@@ -11,13 +11,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use graph::{ArtistNames, CreditedAs, DiscogsId, Evidence, Kind, NetworkBuilder, TrackId};
+use graph::{ArtistNames, CreditedAs, DiscogsId, Evidence, NetworkBuilder};
 
 use crate::raw::{RawArtist, RawRelease, read_raw_artists};
-
-/// What a member from the artists dump counts as for the weight: being in
-/// the group counts as one track made together.
-const MEMBER_TRACK: TrackId = 0;
 
 /// Which artists are merged with their aliases.
 pub struct AliasClusters {
@@ -255,9 +251,9 @@ impl<'a> ArtistsDump<'a> {
         }
     }
 
-    /// Connects every member with their group, with the group as proof.
-    /// Call once all artists are added; a member or group missing from the
-    /// dump is left out.
+    /// Connects every member with their group, with the group as proof
+    /// unless they made a track together. Call once all artists are added; a
+    /// member or group missing from the dump is left out.
     pub fn connect_members(&mut self, builder: &mut NetworkBuilder) {
         let mut done = HashSet::new();
         for GroupMember { group, member } in std::mem::take(&mut self.group_members) {
@@ -273,18 +269,15 @@ impl<'a> ArtistsDump<'a> {
                 credit: "Member".to_owned(),
                 album: None,
                 year: None,
+                master: None,
+                release: None,
+                master_releases: 0,
                 credited_as: [self.credited_as(group), self.credited_as(member)]
                     .into_iter()
                     .flatten()
                     .collect(),
             };
-            builder.connect(
-                (group_key, &group_name),
-                (member_key, ""),
-                Kind::Member,
-                evidence,
-                MEMBER_TRACK,
-            );
+            builder.connect_member((group_key, &group_name), (member_key, ""), evidence);
         }
     }
 
