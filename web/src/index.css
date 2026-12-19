@@ -481,7 +481,10 @@
   pointer-events: auto;
   transition: opacity 0.1s;
 }
+/* On the start screen the large record keeps to its corner: scrolling down to the about section, it stays behind. */
 .record-place.start {
+  position: relative;
+  top: 0;
   width: var(--record-start);
   opacity: 1;
   visibility: visible;
