@@ -966,7 +966,7 @@ describe('the language switch', () => {
   /** Words that are the same in Dutch and English, and names: of the tools Hop Count is built with, and of its maker. */
   const SHARED = new Set([
     ...['hop', 'hops', 'count', 'data', 'discogs', 'genius', 'feature', 'in', 'release', 'releases', 'route', 'routes', 'server', 'nl', 'en'],
-    ...['of', 'producer', 'band', 'open'],
+    ...['of', 'is', 'band', 'credits', 'samples'],
     ...['rust', 'axum', 'sqlite', 'react', 'typescript', 'tailwind', 'css', 'vite', 'webgl', 'nexortge', 'github'],
   ])
 

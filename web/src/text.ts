@@ -160,10 +160,10 @@ const EN: Words = {
   about: 'About Hop Count',
   aboutWhat: 'What it does',
   aboutWhatText:
-    'Pick two artists and Hop Count finds the shortest chain of people who really worked together between them: on a feature, as producer, or in the same band. Each step comes with a track that proves it.',
+    'Finds the shortest chain of collaborations between two artists. A collaboration is a feature, a production credit or membership of the same band. Each step shows one track the two made together.',
   aboutHow: 'How it works',
   aboutHowText:
-    'Hop Count reads all of Discogs, the big open music database: some 7 million artists and 7 million collaborations, kept as one network. A search walks out from both artists at once until the two sides meet, mostly in under a millisecond. When several routes are just as short, the one with the most tracks made together wins.',
+    'The data is a Discogs data dump: about 6.9 million artists and 7 million collaborations, held in memory as one network. The search goes out from both artists at once, one step at a time, until the two sides meet; that mostly takes under a millisecond. Of equally short routes, the one with the most shared tracks is shown. Discogs is edited by its users, so credits can be missing or wrong. Session musicians, writers, mixing and samples do not count.',
   aboutStack: 'Built with',
   builtBy: (name) => `Built by ${name}`,
   sourceOnGitHub: 'Source on GitHub',
@@ -215,10 +215,10 @@ const NL: Words = {
   about: 'Over Hop Count',
   aboutWhat: 'Wat het doet',
   aboutWhatText:
-    'Kies twee artiesten en Hop Count vindt de kortste keten van mensen die echt samenwerkten: op een feature, als producer of in dezelfde band. Bij elke stap staat een nummer dat het bewijst.',
+    'Vindt de kortste keten van samenwerkingen tussen twee artiesten. Een samenwerking is een feature, een productiecredit of lidmaatschap van dezelfde band. Bij elke stap staat één nummer dat de twee samen maakten.',
   aboutHow: 'Hoe het werkt',
   aboutHowText:
-    "Hop Count leest heel Discogs, de grote open muziekdatabase: zo'n 7 miljoen artiesten en 7 miljoen samenwerkingen, bewaard als één netwerk. Een zoektocht loopt vanaf beide artiesten tegelijk uit tot de twee kanten elkaar raken, meestal in minder dan een milliseconde. Zijn er meerdere routes even kort, dan wint die met de meeste samen gemaakte nummers.",
+    'De data komt uit een datadump van Discogs: zo’n 6,9 miljoen artiesten en 7 miljoen samenwerkingen, als één netwerk in het geheugen. De zoektocht gaat vanaf beide artiesten tegelijk stap voor stap naar buiten, tot de twee kanten elkaar raken; dat duurt meestal minder dan een milliseconde. Van even korte routes staat die met de meeste gedeelde nummers voorop. Discogs wordt door gebruikers bijgehouden, dus credits kunnen ontbreken of fout zijn. Sessiemuzikanten, schrijvers, mixen en samples tellen niet mee.',
   aboutStack: 'Gemaakt met',
   builtBy: (name) => `Gemaakt door ${name}`,
   sourceOnGitHub: 'Broncode op GitHub',
