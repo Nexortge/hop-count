@@ -71,4 +71,9 @@
 <artist><id>1086</id><name>Relay 7</name></artist>
 <artist><id>1087</id><name>Relay 8</name></artist>
 <artist><id>1090</id><name>Lone Wolf</name></artist>
+<artist><id>1091</id><name>Fan Start</name></artist>
+<artist><id>1092</id><name>Fan One</name></artist>
+<artist><id>1093</id><name>Fan Two</name></artist>
+<artist><id>1094</id><name>Fan Three</name></artist>
+<artist><id>1095</id><name>Fan End</name></artist>
 </artists>

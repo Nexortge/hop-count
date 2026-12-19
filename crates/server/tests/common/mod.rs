@@ -120,6 +120,19 @@ impl Backend {
         assert_eq!(status, StatusCode::OK, "{path}");
         path
     }
+
+    /// The strongest routes between two artists, looked up by exact name:
+    /// the API's list, with status 200.
+    pub async fn routes(&self, from: &str, to: &str) -> Vec<Value> {
+        let from = self.artist_id(from).await;
+        let to = self.artist_id(to).await;
+        let (status, answer) = self.get(&format!("/api/routes?from={from}&to={to}")).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer["routes"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no routes: {answer}"))
+            .clone()
+    }
 }
 
 /// The names of the artists in a path, in order; empty for "no path".

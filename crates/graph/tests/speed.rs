@@ -44,7 +44,9 @@ fn a_search_on_a_big_network_stays_well_under_a_second() {
     );
 
     let mut times = Vec::with_capacity(SEARCHES);
+    let mut route_times = Vec::with_capacity(SEARCHES);
     let mut hops = Vec::new();
+    let mut most_routes = 0;
     for _ in 0..SEARCHES {
         let (from, to) = (random.below(ARTISTS), random.below(ARTISTS));
         let start = Instant::now();
@@ -53,19 +55,32 @@ fn a_search_on_a_big_network_stays_well_under_a_second() {
         };
         times.push(start.elapsed());
         hops.extend(search.path.map(|path| path.hops.len()));
+        most_routes = most_routes.max(search.other_routes);
+
+        let start = Instant::now();
+        network.strongest_routes(from, to);
+        route_times.push(start.elapsed());
     }
-    times.sort();
-    let mean = times.iter().sum::<Duration>() / times.len() as u32;
-    let slowest = *times.last().unwrap();
     println!(
-        "{} searches, {} with a path (up to {} hops): mean {mean:.1?}, median {:.1?}, slowest {slowest:.1?}",
+        "{} searches, {} with a path (up to {} hops, up to {most_routes} other routes)",
         times.len(),
         hops.len(),
         hops.iter().max().unwrap_or(&0),
-        times[times.len() / 2],
     );
-    assert!(mean < Duration::from_millis(250), "mean {mean:?}");
-    assert!(slowest < Duration::from_secs(1), "slowest {slowest:?}");
+    for (what, times) in [("path", &mut times), ("strongest routes", &mut route_times)] {
+        times.sort();
+        let mean = times.iter().sum::<Duration>() / times.len() as u32;
+        let slowest = *times.last().unwrap();
+        println!(
+            "{what}: mean {mean:.1?}, median {:.1?}, slowest {slowest:.1?}",
+            times[times.len() / 2],
+        );
+        assert!(mean < Duration::from_millis(250), "{what}: mean {mean:?}");
+        assert!(
+            slowest < Duration::from_secs(1),
+            "{what}: slowest {slowest:?}"
+        );
+    }
 }
 
 /// A small, fixed random number generator (xorshift), so every run builds

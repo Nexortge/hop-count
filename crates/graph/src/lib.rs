@@ -2,8 +2,9 @@
 //!
 //! The ingest builds a [`Network`] with a [`NetworkBuilder`] and stores it
 //! with [`Network::save`]; the server loads it with [`Network::load`] and asks
-//! it two questions: [`Network::find_artists`] and [`Network::search`]. For
-//! each artist found, [`Network::detail`] tells namesakes apart.
+//! it three questions: [`Network::find_artists`], [`Network::search`] and
+//! [`Network::strongest_routes`]. For each artist found, [`Network::detail`]
+//! tells namesakes apart.
 //!
 //! The proof track of every connection is not in the network, but in a
 //! SQLite file on disk ([`Proofs`]): it is only needed for the few hops of a
@@ -188,6 +189,14 @@ pub struct Path<'a> {
     pub hops: Vec<Hop>,
 }
 
+impl Path<'_> {
+    /// How strong the path is: the sum of [`Hop::weight`], the number of
+    /// tracks made together along it.
+    pub fn strength(&self) -> u64 {
+        self.hops.iter().map(|hop| u64::from(hop.weight)).sum()
+    }
+}
+
 /// What [`Network::search`] found, and what it looked at on the way.
 #[derive(Clone, Debug)]
 pub struct Search<'a> {
@@ -211,6 +220,9 @@ pub const VISITED_NAMES: usize = 12;
 
 /// The most [`Search::other_routes`] counts: a million.
 pub const ROUTE_LIMIT: u64 = 1_000_000;
+
+/// The most routes [`Network::strongest_routes`] gives.
+pub const STRONGEST_ROUTES: usize = 50;
 
 /// The most artists [`Network::find_artists`] finds.
 pub const FOUND_ARTISTS: usize = 10;
@@ -487,68 +499,112 @@ impl Network {
     /// layer at a time, always on the side with the smaller layer, until
     /// the two meet.
     pub fn search(&self, from: DiscogsId, to: DiscogsId) -> Option<Search<'_>> {
-        let from = self.index_of(from)?;
-        let to = self.index_of(to)?;
+        let meeting = self.meet(self.index_of(from)?, self.index_of(to)?);
+        let path = meeting
+            .strongest
+            .map(|artist| self.path_of(&meeting.path_through(self, artist)));
+        Some(Search {
+            other_routes: meeting.shortest_paths.saturating_sub(1),
+            path,
+            checked: meeting.trace.checked,
+            visited: meeting.trace.visited(self),
+        })
+    }
+
+    /// The [`STRONGEST_ROUTES`] strongest of all routes from `from` to `to`
+    /// as short as the path, the strongest first: the path that
+    /// [`Network::search`] finds, then the others by [`Path::strength`].
+    /// Equally strong routes come in a fixed order. Empty if there is no
+    /// path; `None` if either artist is not in the network.
+    ///
+    /// The routes are not all walked, as there may be millions: after the
+    /// search, every artist on a shortest route knows the strongest way on
+    /// from there to `to`, and the routes are built up hop by hop, always
+    /// going on with the one that can still become the strongest.
+    pub fn strongest_routes(&self, from: DiscogsId, to: DiscogsId) -> Option<Vec<Path<'_>>> {
+        let meeting = self.meet(self.index_of(from)?, self.index_of(to)?);
+        let Some(strongest) = meeting.strongest else {
+            return Some(Vec::new());
+        };
+        let path = meeting.path_through(self, strongest);
+        let mut routes = vec![self.path_of(&path)];
+        routes.extend(
+            RouteWalk::new(self, &meeting)
+                .filter(|route| route.artists != path.artists)
+                .take(STRONGEST_ROUTES - 1)
+                .map(|route| self.path_of(&route)),
+        );
+        Some(routes)
+    }
+
+    /// Searches breadth-first from both artists at once until the two
+    /// sides meet; see [`Network::search`].
+    fn meet(&self, from: ArtistIndex, to: ArtistIndex) -> Meeting {
         let mut sides = [Side::new(from), Side::new(to)];
         let mut trace = Trace::new(from, to);
+        if from == to {
+            return Meeting {
+                sides,
+                trace,
+                artists: vec![from],
+                strongest: Some(from),
+                shortest_paths: 1,
+            };
+        }
         // Number of shortest paths, the one shown included, up to
         // PATHS_COUNTED.
         let mut shortest_paths: u64 = 0;
-
-        let meeting = if from == to {
-            shortest_paths = 1;
-            Some(from)
-        } else {
-            loop {
-                if sides.iter().any(|side| side.layer.is_empty()) {
-                    break None;
-                }
-                let smaller = usize::from(sides[1].layer.len() < sides[0].layer.len());
-                self.expand(&mut sides[smaller], &mut trace);
-                let (side, other) = (&sides[smaller], &sides[1 - smaller]);
-                // The new layer is the first to touch the other side, so
-                // every artist where they touch lies on a shortest path;
-                // the strongest such path wins. Ties go to the first.
-                // Every shortest path crosses the new layer exactly once,
-                // so the paths through each of those artists add up.
-                let mut best: Option<(u64, ArtistIndex)> = None;
-                for &artist in &side.layer {
-                    let Some(there) = other.reached.get(&artist) else {
-                        continue;
-                    };
-                    let here = &side.reached[&artist];
-                    let through = here.paths.saturating_mul(there.paths);
-                    shortest_paths = shortest_paths.saturating_add(through).min(PATHS_COUNTED);
-                    let strength = here.strength + there.strength;
-                    if best.is_none_or(|(strongest, _)| strength > strongest) {
-                        best = Some((strength, artist));
-                    }
-                }
-                if let Some((_, artist)) = best {
-                    break Some(artist);
-                }
+        loop {
+            if sides.iter().any(|side| side.layer.is_empty()) {
+                return Meeting {
+                    sides,
+                    trace,
+                    artists: Vec::new(),
+                    strongest: None,
+                    shortest_paths: 0,
+                };
             }
-        };
-
-        let path = meeting.map(|meeting| {
-            // From `from` to where the two met, then on to `to`.
-            let (mut artists, mut slots) = sides[0].path_back(self, meeting);
-            artists.reverse();
-            slots.reverse();
-            let (to_artists, to_slots) = sides[1].path_back(self, meeting);
-            artists.extend(&to_artists[1..]);
-            slots.extend(to_slots);
-            Path {
-                artists: artists.into_iter().map(|a| self.artist_at(a)).collect(),
-                hops: slots.into_iter().map(|slot| self.hop_at(slot)).collect(),
+            let smaller = usize::from(sides[1].layer.len() < sides[0].layer.len());
+            self.expand(&mut sides[smaller], &mut trace);
+            let (side, other) = (&sides[smaller], &sides[1 - smaller]);
+            // The new layer is the first to touch the other side, so every
+            // artist where they touch lies on a shortest path; the strongest
+            // such path wins. Ties go to the first. Every shortest path
+            // crosses the new layer exactly once, so the paths through each
+            // of those artists add up.
+            let mut artists = Vec::new();
+            let mut best: Option<(u64, ArtistIndex)> = None;
+            for &artist in &side.layer {
+                let Some(there) = other.reached.get(&artist) else {
+                    continue;
+                };
+                let here = &side.reached[&artist];
+                let through = here.paths.saturating_mul(there.paths);
+                shortest_paths = shortest_paths.saturating_add(through).min(PATHS_COUNTED);
+                let strength = here.strength + there.strength;
+                if best.is_none_or(|(strongest, _)| strength > strongest) {
+                    best = Some((strength, artist));
+                }
+                artists.push(artist);
             }
-        });
-        Some(Search {
-            other_routes: shortest_paths.saturating_sub(1),
-            path,
-            checked: trace.checked,
-            visited: trace.visited(self),
-        })
+            if let Some((_, strongest)) = best {
+                return Meeting {
+                    sides,
+                    trace,
+                    artists,
+                    strongest: Some(strongest),
+                    shortest_paths,
+                };
+            }
+        }
+    }
+
+    /// A route of artists and slots as a [`Path`].
+    fn path_of(&self, route: &Route) -> Path<'_> {
+        Path {
+            artists: route.artists.iter().map(|&a| self.artist_at(a)).collect(),
+            hops: route.slots.iter().map(|&slot| self.hop_at(slot)).collect(),
+        }
     }
 
     /// Reaches the next layer of `side` from its current one.
@@ -629,6 +685,13 @@ impl Network {
         self.offsets[artist as usize] as usize..self.offsets[artist as usize + 1] as usize
     }
 
+    /// The slots of `artist` that a path can use: not those only on large
+    /// tracks.
+    fn path_slots(&self, artist: ArtistIndex) -> impl Iterator<Item = usize> + '_ {
+        self.slots_of(artist)
+            .filter(|&slot| !self.kinds[slot].large_tracks_only())
+    }
+
     /// The artist at whom connection `slot` starts.
     fn owner_of_slot(&self, slot: usize) -> ArtistIndex {
         // `offsets` is ascending: the last artist with offset <= slot.
@@ -646,6 +709,8 @@ const PATHS_COUNTED: u64 = ROUTE_LIMIT + 1;
 
 /// One side of a [`Network::search`]: everything reached from one artist.
 struct Side {
+    /// The artist this side started from.
+    start: ArtistIndex,
     /// Every artist this side reached, and how.
     reached: HashMap<ArtistIndex, Reached>,
     /// The artists reached last, `depth` hops away.
@@ -675,10 +740,16 @@ impl Side {
             via: None,
         };
         Side {
+            start,
             reached: HashMap::from([(start, reached)]),
             layer: vec![start],
             depth: 0,
         }
+    }
+
+    /// Number of hops from the start to `artist`, if this side reached them.
+    fn depth_of(&self, artist: ArtistIndex) -> Option<u32> {
+        self.reached.get(&artist).map(|reached| reached.depth)
     }
 
     /// The strongest path from `artist` back to where this side started:
@@ -695,6 +766,211 @@ impl Side {
             slots.push(slot);
         }
         (artists, slots)
+    }
+}
+
+/// Where the two sides of a search met: see [`Network::meet`].
+struct Meeting {
+    /// `sides[0]` searched from the from-artist, `sides[1]` from the
+    /// to-artist. Each reached the artists where they met in its last layer.
+    sides: [Side; 2],
+    /// What the search looked at, for [`Search`].
+    trace: Trace,
+    /// Every artist where the two sides met; every shortest path goes
+    /// through exactly one of them. Empty if there is no path.
+    artists: Vec<ArtistIndex>,
+    /// The one of them that the strongest path goes through; the first of
+    /// equally strong ones.
+    strongest: Option<ArtistIndex>,
+    /// Number of shortest paths, up to [`PATHS_COUNTED`].
+    shortest_paths: u64,
+}
+
+impl Meeting {
+    /// The strongest path through `artist`, one of [`Meeting::artists`]:
+    /// from the from-artist to there, then on to the to-artist.
+    fn path_through(&self, network: &Network, artist: ArtistIndex) -> Route {
+        let (mut artists, mut slots) = self.sides[0].path_back(network, artist);
+        artists.reverse();
+        slots.reverse();
+        let (to_artists, to_slots) = self.sides[1].path_back(network, artist);
+        artists.extend(&to_artists[1..]);
+        slots.extend(to_slots);
+        Route { artists, slots }
+    }
+}
+
+/// A route by index: `slots[i]` is a slot of the connection between
+/// `artists[i]` and `artists[i + 1]`, of either of the two.
+struct Route {
+    artists: Vec<ArtistIndex>,
+    slots: Vec<usize>,
+}
+
+/// The shortest routes of a [`Meeting`], the strongest first; see
+/// [`Network::strongest_routes`].
+///
+/// Routes are begun at the from-artist and go on one hop at a time, only
+/// along shortest routes. Each artist there knows the strength of the
+/// strongest way on from them to the to-artist, so a route begun knows the
+/// most it can still become; the one that can become the most goes on
+/// first. The first route finished is then the strongest, and so on.
+struct RouteWalk<'a> {
+    network: &'a Network,
+    meeting: &'a Meeting,
+    /// Number of hops from the from-artist to where the sides met.
+    middle: u32,
+    /// Number of hops of every route.
+    length: u32,
+    /// Per artist on a shortest route on the side of the from-artist, up
+    /// to where the sides met: the strength of the strongest way on from
+    /// there to the to-artist.
+    onward: HashMap<ArtistIndex, u64>,
+    /// Every route begun, as its last step.
+    steps: Vec<Step>,
+    /// The routes begun that may go on, as (the most it can still become,
+    /// hops so far, `Reverse` of its step): the longest first of equally
+    /// strong ones, so a route is finished before the next is begun, then
+    /// the first begun.
+    queue: BinaryHeap<(u64, u32, Reverse<usize>)>,
+}
+
+/// The last step of a route begun by a [`RouteWalk`].
+struct Step {
+    artist: ArtistIndex,
+    /// The slot it came in by, and the step before; `None` at the start.
+    from: Option<(usize, usize)>,
+    /// The sum of the weights so far.
+    strength: u64,
+}
+
+impl<'a> RouteWalk<'a> {
+    /// The walk over the routes of `meeting`, with only the from-artist
+    /// begun; nothing to walk if the sides did not meet.
+    fn new(network: &'a Network, meeting: &'a Meeting) -> Self {
+        let [from_side, to_side] = &meeting.sides;
+        let middle = from_side.depth;
+        // From where the sides met back to the from-artist, a layer at a
+        // time: the strongest way on from each artist on a shortest route.
+        let mut onward: HashMap<ArtistIndex, u64> = meeting
+            .artists
+            .iter()
+            .map(|&artist| (artist, to_side.reached[&artist].strength))
+            .collect();
+        let mut layer = meeting.artists.clone();
+        for depth in (0..middle).rev() {
+            let mut next_layer = Vec::new();
+            for &artist in &layer {
+                let on = onward[&artist];
+                for slot in network.path_slots(artist) {
+                    let before = network.neighbors[slot];
+                    if from_side.depth_of(before) != Some(depth) {
+                        continue;
+                    }
+                    let strength = on + u64::from(network.weights[slot]);
+                    match onward.entry(before) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(strength);
+                            next_layer.push(before);
+                        }
+                        Entry::Occupied(mut entry) => {
+                            let known = entry.get_mut();
+                            *known = (*known).max(strength);
+                        }
+                    }
+                }
+            }
+            layer = next_layer;
+        }
+
+        let mut walk = RouteWalk {
+            network,
+            meeting,
+            middle,
+            length: middle + to_side.depth,
+            onward,
+            steps: Vec::new(),
+            queue: BinaryHeap::new(),
+        };
+        let start = from_side.start;
+        if let Some(&most) = walk.onward.get(&start) {
+            walk.begin(
+                Step {
+                    artist: start,
+                    from: None,
+                    strength: 0,
+                },
+                most,
+                0,
+            );
+        }
+        walk
+    }
+
+    /// Begins a route that ends with `step`, after `hops` hops, and can
+    /// become at most `most` strong.
+    fn begin(&mut self, step: Step, most: u64, hops: u32) {
+        self.steps.push(step);
+        self.queue.push((most, hops, Reverse(self.steps.len() - 1)));
+    }
+
+    /// The strength of the strongest way on from `artist`, the next artist
+    /// after `hops` hops, if they are on a shortest route there.
+    fn onward_from(&self, artist: ArtistIndex, hops: u32) -> Option<u64> {
+        let [from_side, to_side] = &self.meeting.sides;
+        if hops <= self.middle {
+            if from_side.depth_of(artist) != Some(hops) {
+                return None;
+            }
+            self.onward.get(&artist).copied()
+        } else {
+            let there = to_side.reached.get(&artist)?;
+            (there.depth == self.length - hops).then_some(there.strength)
+        }
+    }
+
+    /// The route that ends with step `at`.
+    fn route_to(&self, mut at: usize) -> Route {
+        let (mut artists, mut slots) = (Vec::new(), Vec::new());
+        loop {
+            let step = &self.steps[at];
+            artists.push(step.artist);
+            let Some((slot, before)) = step.from else {
+                break;
+            };
+            slots.push(slot);
+            at = before;
+        }
+        artists.reverse();
+        slots.reverse();
+        Route { artists, slots }
+    }
+}
+
+impl Iterator for RouteWalk<'_> {
+    type Item = Route;
+
+    fn next(&mut self) -> Option<Route> {
+        while let Some((_, hops, Reverse(at))) = self.queue.pop() {
+            if hops == self.length {
+                return Some(self.route_to(at));
+            }
+            let (artist, strength) = (self.steps[at].artist, self.steps[at].strength);
+            for slot in self.network.path_slots(artist) {
+                let next = self.network.neighbors[slot];
+                let Some(onward) = self.onward_from(next, hops + 1) else {
+                    continue;
+                };
+                let strength = strength + u64::from(self.network.weights[slot]);
+                let step = Step {
+                    artist: next,
+                    from: Some((slot, at)),
+                    strength,
+                };
+                self.begin(step, strength + onward, hops + 1);
+            }
+        }
+        None
     }
 }
 

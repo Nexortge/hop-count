@@ -10,6 +10,10 @@
 //!   have an `image` and the links a `cover`: the URL of one of the routes
 //!   below. `otherRoutes` counts the other equally short routes, up to a
 //!   million
+//! - `GET /api/routes?from=<id>&to=<id>` → `{ routes: [{ artists, types,
+//!   strength }] }`: the strongest equally short routes, the path first,
+//!   with no proof tracks; `artists` are `{ id, name }`, `types` the kind of
+//!   each hop. No routes if there is no path
 //! - `GET /api/artists/<id>/photo`, `GET /api/covers/masters/<id>` and
 //!   `GET /api/covers/releases/<id>` → the picture, or 404 if there is none
 //!   (503 if Discogs can't be asked right now); see [`images`]
@@ -51,6 +55,7 @@ pub fn router(network: Network, proofs: Proofs, images: Images, web_dist: Option
     let api = Router::new()
         .route("/api/artists", get(find_artists))
         .route("/api/path", get(find_path))
+        .route("/api/routes", get(strongest_routes))
         .route("/api/artists/{id}/photo", get(artist_photo))
         .route("/api/covers/masters/{id}", get(master_cover))
         .route("/api/covers/releases/{id}", get(release_cover))
@@ -229,12 +234,18 @@ struct PathQuery {
     to: DiscogsId,
 }
 
+/// The answer for an artist of the query that is not in the network, if any.
+fn unknown_artist(network: &Network, query: &PathQuery) -> Option<Response> {
+    [query.from, query.to]
+        .into_iter()
+        .find(|&id| network.artist(id).is_none())
+        .map(|id| error(StatusCode::NOT_FOUND, format!("artist {id} does not exist")))
+}
+
 async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Response {
     let network = &loaded.network;
-    for id in [query.from, query.to] {
-        if network.artist(id).is_none() {
-            return error(StatusCode::NOT_FOUND, format!("artist {id} does not exist"));
-        }
+    if let Some(unknown) = unknown_artist(network, &query) {
+        return unknown;
     }
     let search = network
         .search(query.from, query.to)
@@ -264,6 +275,55 @@ async fn find_path(State(loaded): Shared, Query(query): Query<PathQuery>) -> Res
         checked: search.checked,
     })
     .into_response()
+}
+
+/// One of the strongest routes, without proof tracks.
+#[derive(Serialize)]
+struct RouteJson {
+    artists: Vec<RouteArtistJson>,
+    /// The kind of each hop: `types[i]` lies between `artists[i]` and
+    /// `artists[i + 1]`.
+    types: Vec<&'static str>,
+    /// The number of tracks made together along the route; see
+    /// [`graph::Path::strength`].
+    strength: u64,
+}
+
+#[derive(Serialize)]
+struct RouteArtistJson {
+    id: DiscogsId,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct RoutesJson {
+    routes: Vec<RouteJson>,
+}
+
+async fn strongest_routes(State(loaded): Shared, Query(query): Query<PathQuery>) -> Response {
+    if let Some(unknown) = unknown_artist(&loaded.network, &query) {
+        return unknown;
+    }
+    let routes = loaded
+        .network
+        .strongest_routes(query.from, query.to)
+        .expect("both artists exist");
+    let routes = routes
+        .iter()
+        .map(|route| RouteJson {
+            artists: route
+                .artists
+                .iter()
+                .map(|artist| RouteArtistJson {
+                    id: artist.id,
+                    name: artist.name.to_owned(),
+                })
+                .collect(),
+            types: route.hops.iter().map(|hop| hop.kind.name()).collect(),
+            strength: route.strength(),
+        })
+        .collect();
+    Json(RoutesJson { routes }).into_response()
 }
 
 /// The proof track of every hop of `path`.

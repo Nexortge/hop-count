@@ -1,0 +1,124 @@
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
+import type { Artist, Route } from '../api'
+import { useWords } from '../language'
+import { Portrait } from './Portrait'
+import { RelationLine } from './RelationLine'
+
+type RouteListProps = {
+  /** The strongest routes, the route shown first. */
+  routes: Route[]
+  /** Number of all routes as short, the one shown included; the list may show fewer. */
+  total: number
+  /** The from- and to-artist, with their photos. */
+  from: Artist
+  to: Artist
+}
+
+/**
+ * The strongest routes as a table: per route the chain of artists with the
+ * line of each hop, the number of hops and the number of tracks made together
+ * along it. The route shown is marked; in the other routes an artist in the
+ * same place as there is dimmed, so what differs stands out. A wide table
+ * scrolls sideways, with hops and tracks staying in view on the right.
+ */
+export function RouteList({ routes, total, from, to }: RouteListProps) {
+  const words = useWords()
+  const scroller = useScrollEdges()
+  const shown = routes[0]
+  const hops = shown.types.length
+  const style = { '--name-width': hops > 4 ? '126px' : '240px' } as CSSProperties
+  return (
+    <div className="route-list">
+      <div ref={scroller} className="route-scroll">
+        <table aria-label={words.otherRoutesList} className="route-table" style={style}>
+          <thead className="type-meta text-ink-muted">
+            <tr>
+              <td colSpan={hops + 1}>
+                <span className="route-heading">{words.routesHeading(total)}</span>
+              </td>
+              <th scope="col" className="route-hops">
+                {words.hopsColumn}
+              </th>
+              <th scope="col" className="route-tracks">
+                {words.tracksColumn}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {routes.map((route, i) => {
+              const last = route.artists.length - 1
+              const line = (k: number) => (
+                <RelationLine type={route.types[k]} horizontal from={k / hops} to={(k + 1) / hops} />
+              )
+              return (
+                <tr
+                  key={route.artists.map((artist) => artist.id).join()}
+                  aria-current={i === 0 ? 'true' : undefined}
+                  aria-label={words.routeLabel(
+                    route.artists.map((artist) => artist.name),
+                    route.strength,
+                  )}
+                >
+                  <td>
+                    <span className="route-step">
+                      <Portrait name={from.name} src={from.image} size="sm" tone={0} />
+                      {line(0)}
+                    </span>
+                  </td>
+                  {route.artists.slice(1, last).map((artist, k) => {
+                    const same = i > 0 && shown.artists[k + 1]?.id === artist.id
+                    return (
+                      <td key={k}>
+                        <span className="route-step">
+                          <span
+                            title={artist.name}
+                            className={`route-name type-label${same ? ' text-ink-muted' : ''}`}
+                          >
+                            {artist.name}
+                          </span>
+                          {line(k + 1)}
+                        </span>
+                      </td>
+                    )
+                  })}
+                  <td>
+                    <Portrait name={to.name} src={to.image} size="sm" tone={1} />
+                  </td>
+                  <td className="route-hops type-meta text-ink-muted">{hops}</td>
+                  <td className="route-tracks type-label">{words.count(route.strength)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Marks the scrolling box of the table: `data-wide` when the table is wider
+ * than the box (then the box gets a height of its own, so its scrollbar stays
+ * in view), and `data-more` while more is to the right (then the columns that
+ * stay in view fade the names that go under them).
+ */
+function useScrollEdges() {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = ref.current
+    if (!box) return
+    const mark = () => {
+      box.dataset.wide = String(box.scrollWidth > box.clientWidth + 1)
+      box.dataset.more = String(box.scrollLeft + box.clientWidth < box.scrollWidth - 1)
+    }
+    mark()
+    box.addEventListener('scroll', mark, { passive: true })
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(mark) : null
+    sizes?.observe(box)
+    return () => {
+      box.removeEventListener('scroll', mark)
+      sizes?.disconnect()
+    }
+  }, [])
+  return ref
+}

@@ -495,3 +495,176 @@
     top: 0;
   }
 }
+
+/*
+ * The list of the strongest routes, in place of the path. The record stands
+ * smaller above it, next to the legend and the button, and the table gets
+ * the full width.
+ */
+.routes-open {
+  --record: 140px;
+}
+.routes-open .record-place {
+  position: relative;
+  top: 0;
+}
+.result-routes {
+  grid-template-columns: minmax(0, 1fr) 150px auto;
+  align-items: center;
+  gap: var(--spacing-4) var(--spacing-5);
+}
+.result-routes .result-side {
+  display: contents;
+}
+.result-routes [data-record-spot] {
+  order: -2;
+}
+.result-routes [data-record-spot] h2 {
+  font-size: 40px;
+}
+.result-routes [data-record-spot] p {
+  top: calc(var(--record) * 0.68);
+}
+.result-routes .relation-key {
+  order: -1;
+}
+.result-routes .route-list {
+  grid-column: 1 / -1;
+}
+.result-routes .data-source {
+  order: 1;
+  grid-column: 1 / -1;
+}
+@media (max-width: 860px) {
+  .result-routes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.route-list {
+  position: relative;
+  min-width: 0;
+  margin: 0 calc(var(--spacing-3) * -1);
+  animation: appear 0.12s ease-out;
+}
+.route-scroll {
+  overflow: auto;
+  scrollbar-color: var(--color-border) transparent;
+  scrollbar-width: thin;
+}
+/* Wider than the page: a height of its own, so the scrollbar stays in view. */
+.route-scroll[data-wide="true"] {
+  max-height: max(320px, calc(100vh - 516px));
+}
+.route-table {
+  --hops-width: 44px;
+  --tracks-width: 68px;
+  --spacing-path-width: 3px;
+  width: 100%;
+  border-spacing: 0;
+}
+.route-table tr {
+  --row: var(--color-ground);
+}
+.route-table tr[aria-current="true"] {
+  --row: var(--color-line);
+}
+.route-table td,
+.route-table th {
+  height: 44px;
+  padding: 0 10px 0 0;
+  vertical-align: middle;
+  white-space: nowrap;
+  background: var(--row);
+  font-weight: inherit;
+}
+.route-table :is(td, th):first-child {
+  width: 1%;
+  padding-left: var(--spacing-3);
+  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+}
+/* The column headers stay in view while the list scrolls. */
+.route-table thead :is(td, th) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 32px;
+  padding-bottom: var(--spacing-2);
+  border-radius: 0;
+}
+.route-heading {
+  position: absolute;
+  top: 0;
+  left: var(--spacing-3);
+}
+.route-table .portrait {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+.route-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.route-step > .relation-line {
+  flex: none;
+  width: 20px;
+}
+.route-step > .relation-line-production {
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 8px);
+}
+.route-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: var(--name-width);
+}
+/* Hops and tracks stay in view on the right; what scrolls under them fades. */
+.route-table .route-hops,
+.route-table .route-tracks {
+  position: sticky;
+  z-index: 1;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.route-table .route-tracks {
+  right: 0;
+  width: var(--tracks-width);
+  min-width: var(--tracks-width);
+  padding-right: var(--spacing-3);
+  border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
+}
+.route-table .route-hops {
+  right: calc(var(--tracks-width) + var(--spacing-3));
+  width: var(--hops-width);
+  min-width: var(--hops-width);
+  padding-right: 0;
+}
+.route-table thead :is(.route-hops, .route-tracks) {
+  z-index: 3;
+}
+.route-table .route-hops::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 0;
+  bottom: 0;
+  width: 40px;
+  background: linear-gradient(90deg, transparent, var(--row));
+  opacity: 0;
+  transition: opacity 0.1s;
+  pointer-events: none;
+}
+.route-scroll[data-more="true"] .route-hops::before {
+  opacity: 1;
+}
+@media (max-width: 860px) {
+  .route-scroll[data-wide] {
+    max-height: none;
+  }
+  .route-table {
+    --hops-width: 32px;
+    --tracks-width: 64px;
+  }
+}

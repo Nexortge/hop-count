@@ -68,16 +68,32 @@ export const ROUTE_LIMIT = 1_000_000
 
 export type PathResponse = PathResult | (SearchTrace & { noPath: true })
 
+/** One of the strongest routes, for the list behind "+N other routes"; without proof tracks. */
+export type Route = {
+  artists: Pick<Artist, 'id' | 'name'>[]
+  /** The kind of each hop: `types[i]` lies between `artists[i]` and `artists[i + 1]`. */
+  types: LinkType[]
+  /** The number of tracks made together along the route. */
+  strength: number
+}
+
+/** The most routes the server lists: the same as `STRONGEST_ROUTES` in the network core (crates/graph). */
+export const STRONGEST_ROUTES = 50
+
 /** What the web page asks the server. Tests hand the page a fake one. */
 export type HopCountApi = {
   findArtists(query: string): Promise<Artist[]>
   findPath(from: number, to: number): Promise<PathResponse>
+  /** The strongest routes as short as the path, the path first; none if there is no path. */
+  findRoutes(from: number, to: number): Promise<Route[]>
 }
 
 /** The real server, over HTTP. */
 export const httpApi: HopCountApi = {
   findArtists: (query) => getJson(`/api/artists?q=${encodeURIComponent(query)}`),
   findPath: (from, to) => getJson(`/api/path?from=${from}&to=${to}`),
+  findRoutes: async (from, to) =>
+    (await getJson<{ routes: Route[] }>(`/api/routes?from=${from}&to=${to}`)).routes,
 }
 
 async function getJson<T>(url: string): Promise<T> {

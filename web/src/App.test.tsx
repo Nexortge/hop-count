@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import type { Artist, HopCountApi, PathResponse } from './api'
+import type { Artist, HopCountApi, LinkType, PathResponse, Route } from './api'
 import { App } from './App'
 import { WORDS, type Words } from './text'
 
@@ -26,8 +26,8 @@ const NIRVANA_UK: Artist = {
 }
 const ARTISTS = [DRAKE, KENDRICK, DOOM, GROHL, NIRVANA, VERA, NIRVANA_UK]
 
-/** A fake server: finds artists by the start of their name, and answers paths from a table. */
-function fakeApi(paths: Record<string, PathResponse>): HopCountApi {
+/** A fake server: finds artists by the start of their name, and answers paths and routes from a table. */
+function fakeApi(paths: Record<string, PathResponse>, routes: Record<string, Route[]> = {}): HopCountApi {
   return {
     findArtists: async (query) =>
       ARTISTS.filter((a) => a.name.toLowerCase().startsWith(query.toLowerCase())),
@@ -35,6 +35,11 @@ function fakeApi(paths: Record<string, PathResponse>): HopCountApi {
       const path = paths[`${from}-${to}`]
       if (!path) throw new Error(`no fake path for ${from}-${to}`)
       return path
+    },
+    findRoutes: async (from, to) => {
+      const found = routes[`${from}-${to}`]
+      if (!found) throw new Error(`no fake routes for ${from}-${to}`)
+      return found
     },
   }
 }
@@ -69,6 +74,20 @@ const THREE_HOPS: PathResponse = {
 }
 
 const NO_PATH: PathResponse = { noPath: true, visited: [], checked: 48960 }
+
+/** A route of the list: its artists and its strength, with every hop of the kind given. */
+const route = (artists: Artist[], strength: number, type: LinkType = 'feature'): Route => ({
+  artists: artists.map(({ id, name }) => ({ id, name })),
+  types: artists.slice(1).map(() => type),
+  strength,
+})
+
+/** The strongest routes from MF DOOM to Nirvana: the path of THREE_HOPS first. */
+const THREE_HOP_ROUTES: Route[] = [
+  { ...route(THREE_HOPS.artists, 4), types: ['production', 'feature', 'member'] },
+  route([DOOM, DRAKE, GROHL, NIRVANA], 3),
+  route([DOOM, VERA, NIRVANA_UK, NIRVANA], 2, 'production'),
+]
 
 const withPhoto = (a: Artist): Artist => ({ ...a, image: `/api/artists/${a.id}/photo` })
 
@@ -701,6 +720,74 @@ describe('the record', () => {
   })
 })
 
+describe('the strongest routes', () => {
+  /** Searches the path from MF DOOM to Nirvana, and opens the list of routes. */
+  async function openRoutes(user: User, routes = THREE_HOP_ROUTES, path: PathResponse = THREE_HOPS) {
+    renderApp(fakeApi({ '3-5': path }, { '3-5': routes }))
+    await search(user, DOOM, NIRVANA)
+    await user.click(await screen.findByRole('button', { name: /other routes$/ }))
+    return screen.findByRole('table', { name: 'Other routes' })
+  }
+
+  /** The rows of the list, without the row of column headers. */
+  const routeRows = (table: HTMLElement) => within(table).getAllByRole('row').slice(1)
+
+  it('open from the number of other routes, each with its chain, hops and tracks', async () => {
+    const user = userEvent.setup()
+    const table = await openRoutes(user)
+    expect(within(table).getByText('50 strongest routes')).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'hops' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'tracks' })).toBeInTheDocument()
+    const rows = routeRows(table)
+    expect(rows).toHaveLength(3)
+    expect(rows[1]).toHaveAccessibleName('MF DOOM, Drake, Dave Grohl, Nirvana: 3 hops, 3 tracks')
+    const cells = within(rows[1]).getAllByRole('cell').map((cell) => cell.textContent)
+    expect(cells).toEqual(['MD', 'Drake', 'Dave Grohl', 'NI', '3', '3'])
+    // The list takes the place of the path.
+    expect(screen.queryByRole('list', { name: 'Path' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Other routes')
+  })
+
+  it('mark the route shown, and dim an artist in the same place as there', async () => {
+    const user = userEvent.setup()
+    const rows = routeRows(await openRoutes(user))
+    expect(rows[0]).toHaveAttribute('aria-current', 'true')
+    expect(rows[1]).not.toHaveAttribute('aria-current')
+    expect(within(rows[1]).getByText('Dave Grohl')).toHaveClass('text-ink-muted')
+    expect(within(rows[1]).getByText('Drake')).not.toHaveClass('text-ink-muted')
+    expect(within(rows[0]).getByText('Dave Grohl')).not.toHaveClass('text-ink-muted')
+  })
+
+  it('say how many routes there are when there are no more than the list shows', async () => {
+    const user = userEvent.setup()
+    const table = await openRoutes(user, THREE_HOP_ROUTES, { ...THREE_HOPS, otherRoutes: 2 })
+    expect(within(table).getByText('3 routes')).toBeInTheDocument()
+  })
+
+  it('go back to the path with the button, and with Escape', async () => {
+    const user = userEvent.setup()
+    await openRoutes(user)
+    await user.click(screen.getByRole('button', { name: 'Back to route' }))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Path' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '+2,481 other routes' }))
+    expect(await screen.findByRole('table', { name: 'Other routes' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Path' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '+2,481 other routes' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('say so when the server does not answer', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    await user.click(await screen.findByRole('button', { name: '+2,481 other routes' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server did not answer.')
+  })
+})
+
 describe('the language switch', () => {
   /** The words of a text, in lower case. */
   const words = (text: string) => text.toLowerCase().match(/\p{L}+/gu) ?? []
@@ -831,6 +918,18 @@ describe('the language switch', () => {
     expect(screen.getByRole('status')).toHaveTextContent('3 hops from MF DOOM to Nirvana')
     expect(screen.getByText('12,413 connections searched')).toBeInTheDocument()
     expect(screen.getByText('+2,481 other routes')).toBeInTheDocument()
+  })
+
+  it('leaves no Dutch in the list of routes', async () => {
+    const user = await renderDutch(fakeApi({ '3-5': THREE_HOPS }, { '3-5': THREE_HOP_ROUTES }))
+    await search(user, DOOM, NIRVANA, NL)
+    await user.click(await screen.findByRole('button', { name: '+2.481 andere routes' }))
+    const table = await screen.findByRole('table', { name: 'Andere routes' })
+    expect(within(table).getByText('50 sterkste routes')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Terug naar route' })).toBeInTheDocument()
+    await expectNoDutchAfterSwitch(user)
+    expect(screen.getByRole('table', { name: 'Other routes' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to route' })).toBeInTheDocument()
   })
 
   it('leaves no Dutch when there is no path', async () => {

@@ -38,7 +38,11 @@ _Avoid_: membership, band member
 
 **Path**:
 The shortest chain of connections between a from-artist and a to-artist. If there are several equally short ones, the path is the strongest: the one with the most tracks made together.
-_Avoid_: route (only in "other route"), chain
+_Avoid_: chain
+
+**Route**:
+Any chain of connections from the from-artist to the to-artist as short as the path: the path is the strongest route, the others are other routes. The list behind "+N other routes" shows the 50 strongest routes, the path first, by strength: the number of tracks made together along the route.
+_Avoid_: alternative, chain
 
 **Other route**:
 Another way from the from-artist to the to-artist, through other artists, just as short as the path but not the one shown. More tracks by the same two artists are no other route. Counted up to a million; from there on the page says "1M+".

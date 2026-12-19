@@ -1,6 +1,6 @@
 // The words of the page, in one place per language. The data from Discogs
 // (names, titles, albums, credits) stays as it is in every language.
-import { ROUTE_LIMIT, type ArtistDetail, type LinkType } from './api'
+import { ROUTE_LIMIT, STRONGEST_ROUTES, type ArtistDetail, type LinkType } from './api'
 
 /** The languages of the page, in the order of the language switch. */
 export const LANGUAGES = ['nl', 'en'] as const
@@ -26,6 +26,19 @@ export type Words = {
   routeCount: (routes: number) => string
   /** What follows that number, such as "other routes". */
   otherRoutes: (routes: number) => string
+  /** The list of the strongest routes, and what a screen reader says when it opens. */
+  otherRoutesList: string
+  /** Over the list: "50 strongest routes", or with fewer routes than that, all of them, such as "3 routes". */
+  routesHeading: (routes: number) => string
+  /** The columns of the list. */
+  hopsColumn: string
+  tracksColumn: string
+  /** A route in the list, such as "Drake, Nile Rodgers, Kendrick Lamar: 2 hops, 12 tracks". */
+  routeLabel: (names: string[], strength: number) => string
+  /** While the list is on its way. */
+  loadingRoutes: string
+  /** Closes the list. */
+  backToRoute: string
   /** The name of the Genius search for a proof track, such as "Poetic Justice on Genius". */
   geniusLabel: (title: string) => string
   /** A member who made no track with their group, such as "member of Nirvana". */
@@ -77,6 +90,14 @@ const hopsWord = (hops: number) => (hops === 1 ? 'hop' : 'hops')
 
 const routeCountWith = (count: (n: number) => string) => (n: number) => (n >= ROUTE_LIMIT ? '1M+' : `+${count(n)}`)
 
+/** "50 strongest routes", or with fewer routes all of them: "3 routes". */
+const routesHeadingWith = (strongest: string, routes: (n: number) => string) => (n: number) =>
+  n > STRONGEST_ROUTES ? `${STRONGEST_ROUTES} ${strongest}` : routes(n)
+
+/** "Drake, Nile Rodgers, Kendrick Lamar: 2 hops, 12 tracks". */
+const routeLabelWith = (tracks: (n: number) => string) => (names: string[], strength: number) =>
+  `${names.join(', ')}: ${names.length - 1} ${hopsWord(names.length - 1)}, ${tracks(strength)}`
+
 const EN: Words = {
   name: 'English',
   languageSwitch: 'Language',
@@ -88,6 +109,13 @@ const EN: Words = {
   others: (n) => `+${enCount(n)} ${n === 1 ? 'other track' : 'other tracks'}`,
   routeCount: routeCountWith(enCount),
   otherRoutes: (n) => (n === 1 ? 'other route' : 'other routes'),
+  otherRoutesList: 'Other routes',
+  routesHeading: routesHeadingWith('strongest routes', (n) => `${enCount(n)} ${n === 1 ? 'route' : 'routes'}`),
+  hopsColumn: 'hops',
+  tracksColumn: 'tracks',
+  routeLabel: routeLabelWith((n) => `${enCount(n)} ${n === 1 ? 'track' : 'tracks'}`),
+  loadingRoutes: 'Loading routes…',
+  backToRoute: 'Back to route',
   geniusLabel: (title) => `${title} on Genius`,
   memberOf: (group) => `member of ${group}`,
   creditedAs: (name) => `as ${name}`,
@@ -129,6 +157,13 @@ const NL: Words = {
   others: (n) => `+${nlCount(n)} ${n === 1 ? 'ander nummer' : 'andere nummers'}`,
   routeCount: routeCountWith(nlCount),
   otherRoutes: (n) => (n === 1 ? 'andere route' : 'andere routes'),
+  otherRoutesList: 'Andere routes',
+  routesHeading: routesHeadingWith('sterkste routes', (n) => `${nlCount(n)} ${n === 1 ? 'route' : 'routes'}`),
+  hopsColumn: 'hops',
+  tracksColumn: 'nummers',
+  routeLabel: routeLabelWith((n) => `${nlCount(n)} ${n === 1 ? 'nummer' : 'nummers'}`),
+  loadingRoutes: 'Routes laden…',
+  backToRoute: 'Terug naar route',
   geniusLabel: (title) => `${title} op Genius`,
   memberOf: (group) => `lid van ${group}`,
   creditedAs: (name) => `als ${name}`,
