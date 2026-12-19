@@ -26,8 +26,8 @@ export type Link = {
   type: LinkType
   /** The track; the album for a producer of a whole album; the group for a member who made no track with it. */
   title: string
-  /** The credit as printed on the record, such as "Featuring". */
-  credit: string
+  /** The credits under the title, a line per role, such as "Featuring: Drake"; none for a group. */
+  credits: CreditLine[]
   /** The album the track is on; absent if the proof is not a track. */
   album?: string
   year?: number
@@ -37,6 +37,15 @@ export type Link = {
   as?: string
   /** The URL of the cover of the album or single with the proof track. */
   cover?: string
+}
+
+/**
+ * One line of credits: a role and the artists credited with it, by the names
+ * printed on the record. The main artists come first, without a role.
+ */
+export type CreditLine = {
+  role?: string
+  names: string[]
 }
 
 /** What the search looked at on the way, for the search animation. */

@@ -16,9 +16,11 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
+use std::sync::Arc;
 
 use graph::{
-    CreditedAs, DiscogsId, Evidence, Kind, Memory, NetworkBuilder, PROOFS_FILE, Proofs, TrackId,
+    CreditLine, CreditedAs, DiscogsId, Evidence, Kind, Memory, NetworkBuilder, PROOFS_FILE, Proofs,
+    TrackId,
 };
 
 use crate::artists::{AliasClusters, ArtistsDump, display_name};
@@ -167,6 +169,9 @@ struct Credited<'a> {
     /// The id the artist is added under (see [`AliasClusters::key`]).
     id: DiscogsId,
     name: &'a str,
+    /// The name as printed on the record: the name variation if there is
+    /// one, otherwise the name; without a Discogs suffix such as "(2)".
+    printed: &'a str,
     part: Part,
     credit: &'a str,
     /// For a merged alias: its own id and name.
@@ -179,6 +184,7 @@ impl<'a> Credited<'a> {
         Credited {
             id: clusters.key(credit.artist),
             name,
+            printed: credit.anv.as_deref().map_or(name, display_name),
             part,
             credit: text,
             alias: clusters
@@ -278,7 +284,7 @@ impl<'a> Rules<'a> {
             let track_id = work.track(&track.title);
             let evidence = Evidence {
                 title: track.title.clone(),
-                credit: String::new(),
+                credits: credit_lines(cast),
                 album: Some(release.title.clone()),
                 year: release.year,
                 master: release.master,
@@ -297,7 +303,7 @@ impl<'a> Rules<'a> {
         cast.extend(release_extras);
         let evidence = Evidence {
             title: release.title.clone(),
-            credit: String::new(),
+            credits: credit_lines(&cast),
             album: None,
             year: release.year,
             master: release.master,
@@ -497,8 +503,6 @@ struct Pair<'a> {
     /// The aliases `a` and `b` were credited under, if merged.
     aliases: [Option<(DiscogsId, &'a str)>; 2],
     kind: Kind,
-    /// How `b` is credited.
-    credit: &'a str,
     /// False for a pair that only shares a track with more than three artists.
     used: bool,
 }
@@ -510,7 +514,6 @@ impl Pair<'_> {
 
     fn add_to(&self, builder: &mut NetworkBuilder, evidence: &Evidence, track: TrackId) {
         let evidence = Evidence {
-            credit: self.credit.to_owned(),
             credited_as: self
                 .aliases
                 .iter()
@@ -557,7 +560,6 @@ fn pairs<'c>(cast: &[Credited<'c>], level: Level) -> Vec<Pair<'c>> {
             b: (b.id, b.name),
             aliases: [a.alias, b.alias],
             kind,
-            credit: b.credit,
             used,
         };
         match index.get(&pair.key()) {
@@ -599,6 +601,93 @@ fn pairs<'c>(cast: &[Credited<'c>], level: Level) -> Vec<Pair<'c>> {
         }
     }
     pairs
+}
+
+/// The credits of a cast, a line per role, as shown under the title of its
+/// proof track: the main artists without a role, then "Featuring",
+/// "Produced by" and "Co-produced by", then a line per other role (that of a
+/// member). Each artist once per line, in the order of Discogs; a role
+/// without artists gets no line. Mixing, mastering and the like are not in
+/// the cast, so not in the credits.
+fn credit_lines(cast: &[Credited]) -> Arc<[CreditLine]> {
+    let mut lines: Vec<(Label, Vec<DiscogsId>, Vec<String>)> = Vec::new();
+    for artist in cast {
+        let label = Label::of(artist);
+        let at = match lines.iter().position(|(other, ..)| *other == label) {
+            Some(at) => at,
+            None => {
+                lines.push((label, Vec::new(), Vec::new()));
+                lines.len() - 1
+            }
+        };
+        let (_, ids, names) = &mut lines[at];
+        if !ids.contains(&artist.id) {
+            ids.push(artist.id);
+            names.push(artist.printed.to_owned());
+        }
+    }
+    // Stable: lines of other roles keep the order of Discogs.
+    lines.sort_by_key(|(label, ..)| label.rank());
+    lines
+        .into_iter()
+        .map(|(label, _, names)| CreditLine {
+            role: label.role().map(str::to_owned),
+            names,
+        })
+        .collect()
+}
+
+/// The role a line of credits is labelled with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Label<'a> {
+    Main,
+    Featuring,
+    ProducedBy,
+    CoProducedBy,
+    /// Any other role, as printed on the record.
+    Other(&'a str),
+}
+
+impl<'a> Label<'a> {
+    fn of(artist: &Credited<'a>) -> Self {
+        match artist.part {
+            Part::Main => Label::Main,
+            Part::Guest => Label::Featuring,
+            Part::Producer if is_co_producer(artist.credit) => Label::CoProducedBy,
+            Part::Producer => Label::ProducedBy,
+            Part::Member => Label::Other(artist.credit),
+        }
+    }
+
+    fn role(self) -> Option<&'a str> {
+        match self {
+            Label::Main => None,
+            Label::Featuring => Some("Featuring"),
+            Label::ProducedBy => Some("Produced by"),
+            Label::CoProducedBy => Some("Co-produced by"),
+            Label::Other(role) => Some(role),
+        }
+    }
+
+    /// Where the line goes: in the order of the variants.
+    fn rank(self) -> u8 {
+        match self {
+            Label::Main => 0,
+            Label::Featuring => 1,
+            Label::ProducedBy => 2,
+            Label::CoProducedBy => 3,
+            Label::Other(_) => 4,
+        }
+    }
+}
+
+/// Whether a production role is that of a co-producer, such as
+/// "Co-producer" or "Producer [Co-producer]".
+fn is_co_producer(role: &str) -> bool {
+    let role = role.to_lowercase();
+    ["co-produc", "co produc", "coproduc"]
+        .iter()
+        .any(|word| role.contains(word))
 }
 
 /// Which tracks a release credit with `tracks` is for, such as "A1, B2" or

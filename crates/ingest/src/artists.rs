@@ -272,7 +272,7 @@ impl<'a> ArtistsDump<'a> {
             }
             let evidence = Evidence {
                 title: group_name.clone(),
-                credit: "Member".to_owned(),
+                credits: Default::default(),
                 album: None,
                 year: None,
                 master: None,

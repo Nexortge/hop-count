@@ -10,13 +10,13 @@ use std::path::Path as FsPath;
 use anyhow::{Context, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
-use crate::{DiscogsId, Kind};
+use crate::{CreditLine, DiscogsId, Kind};
 
 /// File name of the proof tracks in the build directory.
 pub const PROOFS_FILE: &str = "proofs.sqlite";
 
 /// Version of the table layout, kept in SQLite's `user_version`.
-const FORMAT_VERSION: i64 = 1;
+const FORMAT_VERSION: i64 = 2;
 
 /// The proof track of the connection between two artists.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -28,8 +28,9 @@ pub struct Proof {
     /// The track; or the release, for a producer of a whole album; or the
     /// group, for a member who made no track with it.
     pub title: String,
-    /// The credit as printed on the record, for example "Featuring".
-    pub credit: String,
+    /// The credits under the title, a line per role, such as
+    /// "Featuring: Drake"; none for a group as proof.
+    pub credits: Vec<CreditLine>,
     /// The album the track is on; `None` if the proof is not a track.
     pub album: Option<String>,
     pub year: Option<u16>,
@@ -85,7 +86,7 @@ impl Proofs {
                  b INTEGER NOT NULL,
                  kind TEXT NOT NULL,
                  title TEXT NOT NULL,
-                 credit TEXT NOT NULL,
+                 credits TEXT NOT NULL,
                  album TEXT,
                  year INTEGER,
                  others INTEGER NOT NULL,
@@ -100,7 +101,7 @@ impl Proofs {
         {
             let mut insert = transaction.prepare(
                 "INSERT INTO proof
-                 (a, b, kind, title, credit, album, year, others, a_as, b_as, master, release)
+                 (a, b, kind, title, credits, album, year, others, a_as, b_as, master, release)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             )?;
             for proof in proofs {
@@ -115,7 +116,7 @@ impl Proofs {
                     proof.to,
                     proof.kind.name(),
                     proof.title,
-                    proof.credit,
+                    serde_json::to_string(&proof.credits)?,
                     proof.album,
                     proof.year,
                     proof.others,
@@ -154,7 +155,7 @@ impl Proofs {
         let proof = self
             .db
             .prepare_cached(
-                "SELECT kind, title, credit, album, year, others, a_as, b_as, master, release
+                "SELECT kind, title, credits, album, year, others, a_as, b_as, master, release
                  FROM proof WHERE a = ?1 AND b = ?2",
             )?
             .query_row(params![a, b], |row| {
@@ -163,7 +164,7 @@ impl Proofs {
                     to: b,
                     kind: kind_from_name(row.get(0)?)?,
                     title: row.get(1)?,
-                    credit: row.get(2)?,
+                    credits: credits_from_json(&row.get::<_, String>(2)?)?,
                     album: row.get(3)?,
                     year: row.get(4)?,
                     others: row.get(5)?,
@@ -176,6 +177,15 @@ impl Proofs {
             .optional()?;
         Ok(proof.map(|proof| if from == a { proof } else { proof.reversed() }))
     }
+}
+
+/// The credits column: JSON, such as
+/// `[{"names":["Kendrick Lamar"]},{"role":"Featuring","names":["Drake"]}]`,
+/// so that it stays readable in any SQLite tool.
+fn credits_from_json(json: &str) -> rusqlite::Result<Vec<CreditLine>> {
+    serde_json::from_str(json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(error))
+    })
 }
 
 fn kind_from_name(name: String) -> rusqlite::Result<Kind> {

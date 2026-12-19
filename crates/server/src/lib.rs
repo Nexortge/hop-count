@@ -23,7 +23,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use graph::{DiscogsId, Network, Proof, Proofs};
+use graph::{CreditLine, DiscogsId, Network, Proof, Proofs};
 use images::{Images, Lookup, Subject};
 use serde::{Deserialize, Serialize};
 use tower_http::services::{ServeDir, ServeFile};
@@ -135,7 +135,9 @@ struct LinkJson {
     #[serde(rename = "type")]
     kind: &'static str,
     title: String,
-    credit: String,
+    /// The credits under the title, a line per role, such as
+    /// `{ "role": "Featuring", "names": ["Drake"] }`; none for a group.
+    credits: Vec<CreditLine>,
     #[serde(skip_serializing_if = "Option::is_none")]
     album: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,7 +159,7 @@ impl From<Proof> for LinkJson {
         LinkJson {
             kind: proof.kind.name(),
             title: proof.title,
-            credit: proof.credit,
+            credits: proof.credits,
             album: proof.album,
             year: proof.year,
             others: proof.others,

@@ -8,6 +8,7 @@ description = "Network core: the network file, loading, path finding and name se
 anyhow.workspace = true
 serde.workspace = true
 postcard.workspace = true
+serde_json.workspace = true
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 fst = "0.4.7"
 levenshtein_automata = "0.2.1"

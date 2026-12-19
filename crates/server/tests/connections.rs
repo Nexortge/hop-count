@@ -16,7 +16,10 @@ async fn a_feat_join_between_the_main_artists_is_a_feature() {
     assert_eq!(names(&path), ["Shazz", "Derek Bays"]);
     assert_eq!(path["links"][0]["type"], "feature");
     assert_eq!(path["links"][0]["title"], "Fallin' In Love (Vocal Mix)");
-    assert_eq!(path["links"][0]["credit"], json!("Feat."));
+    assert_eq!(
+        path["links"][0]["credits"],
+        json!([{ "names": ["Shazz"] }, { "role": "Featuring", "names": ["Derek Bays"] }])
+    );
 }
 
 #[tokio::test]
@@ -30,7 +33,10 @@ async fn an_addition_in_brackets_overrules_the_base_role() {
 
     assert_eq!(names(&featured), ["Singer Songwriter", "Featured Singer"]);
     assert_eq!(featured["links"][0]["type"], "feature");
-    assert_eq!(featured["links"][0]["credit"], "Vocals [Featuring]");
+    assert_eq!(
+        featured["links"][0]["credits"][1],
+        json!({ "role": "Featuring", "names": ["Featured Singer"] })
+    );
     assert_eq!(session["noPath"], true, "{session}");
 }
 
@@ -114,7 +120,6 @@ async fn an_album_producer_is_connected_with_the_album_as_proof() {
     assert_eq!(names(&path), ["Album Artist", "Album Producer"]);
     assert_eq!(path["links"][0]["type"], "production");
     assert_eq!(path["links"][0]["title"], "The Album");
-    assert_eq!(path["links"][0]["credit"], "Producer");
     assert_eq!(path["links"][0]["album"], json!(null));
 }
 
@@ -185,5 +190,8 @@ async fn a_feat_join_between_the_main_artists_of_the_release_counts() {
     assert_eq!(names(&path), ["Critical Point", "Vikter Duplaix"]);
     assert_eq!(path["links"][0]["type"], "feature");
     assert_eq!(path["links"][0]["title"], "Sleepless");
-    assert_eq!(path["links"][0]["credit"], "(Feat.)");
+    assert_eq!(
+        path["links"][0]["credits"][1],
+        json!({ "role": "Featuring", "names": ["Vikter Duplaix"] })
+    );
 }

@@ -7,7 +7,7 @@ use graph::Evidence;
 pub fn evidence() -> Evidence {
     Evidence {
         title: String::new(),
-        credit: String::new(),
+        credits: Default::default(),
         album: None,
         year: None,
         master: None,

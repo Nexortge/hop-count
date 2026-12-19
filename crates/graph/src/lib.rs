@@ -21,6 +21,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path as FsPath;
+use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
@@ -75,6 +76,17 @@ impl Kind {
     }
 }
 
+/// One line of the credits under the title of a proof track, such as
+/// "Featuring: Drake": a role, and the artists credited with it by the names
+/// printed on the record, in the order of Discogs. The main artists have no
+/// role.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct CreditLine {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    pub names: Vec<String>,
+}
+
 /// What proves a connection, as the ingest finds it: a track, a release, or
 /// for a member the group. Of all the evidence for a connection, the best
 /// known becomes its proof track (see [`Proof`]).
@@ -82,8 +94,9 @@ impl Kind {
 pub struct Evidence {
     /// The track, or the release or group if that is the proof.
     pub title: String,
-    /// The credit as printed on the record, for example "Featuring".
-    pub credit: String,
+    /// The credits of the track (or release), a line per role, as shown
+    /// under its title. Shared by all pairs of artists on the same track.
+    pub credits: Arc<[CreditLine]>,
     /// The album (release) the track is on; `None` if the proof is not a
     /// track but the release itself (a producer of the whole album) or a
     /// group.
@@ -1016,7 +1029,7 @@ impl NetworkBuilder {
                 from_as: credited_as(a),
                 to_as: credited_as(b),
                 title: connection.evidence.title,
-                credit: connection.evidence.credit,
+                credits: connection.evidence.credits.to_vec(),
                 album: connection.evidence.album,
                 year: connection.evidence.year,
                 master: connection.evidence.master,
@@ -1163,7 +1176,7 @@ mod tests {
     fn evidence(title: &str, release: Option<u32>) -> Evidence {
         Evidence {
             title: title.to_owned(),
-            credit: String::new(),
+            credits: Arc::default(),
             album: release.map(|_| "Album".to_owned()),
             year: None,
             master: None,

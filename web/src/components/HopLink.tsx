@@ -1,17 +1,15 @@
-import type { Link } from '../api'
+import type { CreditLine, Link } from '../api'
 import { LINK_TYPE_WORDS, geniusLabel, othersText } from '../text'
 import { AlbumCover } from './Portrait'
 
 type HopLinkProps = {
   link: Link
-  /** The names of the two artists of the hop, for the Genius search. */
-  artistNames: [string, string]
   /** A member who made no track with their group has the group itself as proof. */
   groupOnly?: boolean
 }
 
-/** One hop: the kind of connection and the proof track, with its credit, album and year. */
-export function HopLink({ link, artistNames, groupOnly }: HopLinkProps) {
+/** One hop: the kind of connection and the proof track, with its credits, album and year. */
+export function HopLink({ link, groupOnly }: HopLinkProps) {
   const albumAndYear = [link.album, link.year].filter((part) => part !== undefined && part !== '').join(' · ')
   return (
     <div className="hop-link flex min-w-0 items-start gap-4">
@@ -24,7 +22,7 @@ export function HopLink({ link, artistNames, groupOnly }: HopLinkProps) {
           <>
             <p className="type-title">
               <a
-                href={geniusSearchUrl(artistNames, link.title)}
+                href={geniusSearchUrl(link)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={geniusLabel(link.title)}
@@ -33,7 +31,11 @@ export function HopLink({ link, artistNames, groupOnly }: HopLinkProps) {
                 {link.title}
               </a>
             </p>
-            {link.credit && <p className="type-meta text-ink-muted">{link.credit}</p>}
+            {link.credits.length > 0 && (
+              <p className="type-meta -my-0.5 whitespace-pre-line text-ink-muted leading-[24px]">
+                {creditsText(link.credits)}
+              </p>
+            )}
             {albumAndYear && <p className="type-meta text-ink-muted">{albumAndYear}</p>}
           </>
         )}
@@ -44,12 +46,20 @@ export function HopLink({ link, artistNames, groupOnly }: HopLinkProps) {
   )
 }
 
+/** The credits as lines, such as "Kendrick Lamar" and "Featuring: Drake". */
+function creditsText(credits: CreditLine[]) {
+  return credits
+    .map(({ role, names }) => (role ? `${role}: ` : '') + names.join(', '))
+    .join('\n')
+}
+
 /**
- * The Genius search page for the proof track: the two artists and the title
- * (for an album as proof, the album title). The server does not yet say who
- * the main artist is, so both artists of the hop are in the search; Genius
- * finds the track all the same.
+ * The Genius search page for the proof track: its first main artist and the
+ * title (for an album as proof, the album title). More artists in the search
+ * make Genius miss the track.
  */
-function geniusSearchUrl(artistNames: string[], title: string) {
-  return `https://genius.com/search?q=${encodeURIComponent([...artistNames, title].join(' '))}`
+function geniusSearchUrl({ credits, title }: Link) {
+  const mainArtist = credits.find((credit) => !credit.role)?.names[0]
+  const query = mainArtist ? `${mainArtist} ${title}` : title
+  return `https://genius.com/search?q=${encodeURIComponent(query)}`
 }

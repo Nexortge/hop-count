@@ -17,7 +17,11 @@ async fn drake_to_kendrick_shows_poetic_justice_with_album_and_year() {
         json!({
             "type": "feature",
             "title": "Poetic Justice",
-            "credit": "Featuring",
+            "credits": [
+                { "names": ["Kendrick Lamar"] },
+                { "role": "Featuring", "names": ["Drake"] },
+                { "role": "Produced by", "names": ["Scoop DeVille"] },
+            ],
             "album": "Good Kid, M.A.A.d City",
             "year": 2012,
             "others": 0,
@@ -71,6 +75,100 @@ async fn a_member_without_a_track_together_has_the_group_as_proof() {
 
     assert_eq!(
         path["links"][0],
-        json!({ "type": "member", "title": "Foo Fighters", "credit": "Member", "others": 0 })
+        json!({ "type": "member", "title": "Foo Fighters", "credits": [], "others": 0 })
+    );
+}
+
+#[tokio::test]
+async fn the_credits_are_the_same_from_either_side() {
+    let backend = Backend::from_mini_discogs();
+
+    let path = backend.path("Kendrick Lamar", "Drake").await;
+
+    assert_eq!(
+        path["links"][0]["credits"],
+        json!([
+            { "names": ["Kendrick Lamar"] },
+            { "role": "Featuring", "names": ["Drake"] },
+            { "role": "Produced by", "names": ["Scoop DeVille"] },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn two_guests_have_the_artist_of_the_track_on_the_first_line() {
+    let backend = Backend::from_mini_discogs();
+
+    // Release 5004: Get Lucky is Daft Punk featuring the two.
+    let path = backend.path("Pharrell Williams", "Nile Rodgers").await;
+
+    assert_eq!(
+        path["links"][0]["credits"],
+        json!([
+            { "names": ["Daft Punk"] },
+            { "role": "Featuring", "names": ["Pharrell Williams", "Nile Rodgers"] },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_producer_of_an_album_has_the_credits_of_the_album() {
+    let backend = Backend::from_mini_discogs();
+
+    // Release 5006: two producers at release level; the executive producer
+    // is not shown.
+    let path = backend.path("Album Producer", "Album Artist").await;
+
+    assert_eq!(path["links"][0]["title"], "The Album");
+    assert_eq!(
+        path["links"][0]["credits"],
+        json!([
+            { "names": ["Album Artist"] },
+            { "role": "Produced by", "names": ["Album Producer", "Both Producer"] },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_co_producer_is_on_a_line_of_their_own() {
+    let backend = Backend::from_mini_discogs();
+
+    // Release 5006, track "One": "Co-producer".
+    let path = backend.path("Album Artist", "Track Producer").await;
+
+    assert_eq!(
+        path["links"][0]["credits"],
+        json!([
+            { "names": ["Album Artist"] },
+            { "role": "Co-produced by", "names": ["Track Producer"] },
+        ])
+    );
+}
+
+#[tokio::test]
+async fn a_main_artist_under_an_alias_is_named_as_on_the_record() {
+    let backend = Backend::from_mini_discogs();
+
+    // Release 5013: "Raedawn" by Viktor Vaughn, an alias of MF DOOM.
+    let path = backend.path("MF DOOM", "Apani B. Fly Emcee").await;
+
+    assert_eq!(
+        path["links"][0]["credits"][0],
+        json!({ "names": ["Viktor Vaughn"] })
+    );
+}
+
+#[tokio::test]
+async fn a_mash_up_has_no_loose_slash_and_no_mixing_or_mastering() {
+    let backend = Backend::from_mini_discogs();
+
+    // Release 5106: "Mash Band / Mash Rapper (2)", the band printed as
+    // "The Mash Band", with a mix and a mastering credit.
+    let path = backend.path("Mash Band", "Mash Rapper").await;
+
+    assert_eq!(names(&path), ["Mash Band", "Mash Rapper"]);
+    assert_eq!(
+        path["links"][0]["credits"],
+        json!([{ "names": ["The Mash Band", "Mash Rapper"] }])
     );
 }

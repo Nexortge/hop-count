@@ -11,8 +11,11 @@ production  co-producer
 discard     executive-producer
 performing  guitar
 discard     written-by
+discard     mixed by
+discard     mastered by
 
 [joins]
 guest       feat
 main        &
+main        /
 discard     remixed by

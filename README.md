@@ -66,9 +66,12 @@ This runs both phases and writes the result to `data/build/`:
   earliest). A track goes before a production credited for a whole album; a
   member who made no track with their group has the group as proof. Open
   the file with any SQLite tool: one row per pair of artists, by Discogs id
-  (`a` is the lower id), with title, credit, album, year, kind, the aliases
+  (`a` is the lower id), with title, credits, album, year, kind, the aliases
   they were credited under, the number of other tracks, and the master and
-  release.
+  release. The credits are JSON, a line per role as the page shows them
+  under the title: the main artists, then `Featuring`, `Produced by` and
+  `Co-produced by`, by the names printed on the record. Mixing, mastering
+  and other roles that make no connection are not in them.
 
 At the end phase B prints a summary: the number of artists, the connections
 per kind, how much memory the network takes in the server, and the size of

@@ -41,7 +41,7 @@ const ONE_HOP: PathResponse = {
     {
       type: 'feature',
       title: 'Poetic Justice',
-      credit: 'Featuring',
+      credits: [{ names: ['Kendrick Lamar'] }, { role: 'Featuring', names: ['Drake'] }],
       album: 'Good Kid, M.A.A.d City',
       year: 2012,
       others: 7,
@@ -54,9 +54,9 @@ const ONE_HOP: PathResponse = {
 const THREE_HOPS: PathResponse = {
   artists: [DOOM, KENDRICK, GROHL, NIRVANA],
   links: [
-    { type: 'production', title: 'Some Beat', credit: 'Producer', album: 'Mixtape', year: 2004, others: 1, as: 'Viktor Vaughn' },
-    { type: 'feature', title: 'A Duet', credit: 'Featuring', album: 'An Album', year: 2013, others: 0 },
-    { type: 'member', title: 'Nirvana', credit: 'Member', others: 0 },
+    { type: 'production', title: 'Some Beat', credits: [{ names: ['Viktor Vaughn'] }, { role: 'Produced by', names: ['Kendrick Lamar'] }], album: 'Mixtape', year: 2004, others: 1, as: 'Viktor Vaughn' },
+    { type: 'feature', title: 'A Duet', credits: [{ names: ['Kendrick Lamar', 'Dave Grohl'] }], album: 'An Album', year: 2013, others: 0 },
+    { type: 'member', title: 'Nirvana', credits: [], others: 0 },
   ],
   visited: [],
   checked: 12413,
@@ -175,7 +175,7 @@ describe('a path', () => {
     const hop = rows[1]
     expect(within(hop).getByText('Poetic Justice')).toBeInTheDocument()
     expect(hop).toHaveTextContent('feature')
-    expect(hop).toHaveTextContent('Featuring')
+    expect(hop).toHaveTextContent('Featuring: Drake')
     expect(hop).toHaveTextContent('Good Kid, M.A.A.d City · 2012')
     expect(hop).toHaveTextContent('+7 andere nummers')
   })
@@ -197,13 +197,32 @@ describe('a path', () => {
     expect(member).toHaveTextContent('lid van Nirvana')
   })
 
-  it('links the title of the proof track to a Genius search for the two artists and the title', async () => {
+  it('shows the credits under the title, a line per role', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': ONE_HOP }))
+    await search(user, DRAKE, KENDRICK)
+    const title = (await screen.findByRole('link', { name: 'Poetic Justice op Genius' })).closest('p')!
+    const credits = title.nextElementSibling!
+    expect(credits.textContent).toBe('Kendrick Lamar\nFeaturing: Drake')
+    expect(credits).toHaveClass('whitespace-pre-line')
+  })
+
+  it('shows no empty line when a proof track has no credits', async () => {
+    const bare: PathResponse = { ...ONE_HOP, links: [{ ...ONE_HOP.links[0], credits: [] }] }
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': bare }))
+    await search(user, DRAKE, KENDRICK)
+    const title = (await screen.findByRole('link', { name: 'Poetic Justice op Genius' })).closest('p')!
+    expect(title.nextElementSibling).toHaveTextContent(/^Good Kid, M\.A\.A\.d City · 2012$/)
+  })
+
+  it('links the title of the proof track to a Genius search for the main artist and the title', async () => {
     const user = userEvent.setup()
     renderApp(fakeApi({ '1-2': ONE_HOP }))
     await search(user, DRAKE, KENDRICK)
     const link = await screen.findByRole('link', { name: 'Poetic Justice op Genius' })
     expect(link).toHaveTextContent('Poetic Justice')
-    expect(link).toHaveAttribute('href', 'https://genius.com/search?q=Drake%20Kendrick%20Lamar%20Poetic%20Justice')
+    expect(link).toHaveAttribute('href', 'https://genius.com/search?q=Kendrick%20Lamar%20Poetic%20Justice')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link.getAttribute('rel')).toContain('noopener')
   })
@@ -221,14 +240,39 @@ describe('a path', () => {
     const url = new URL(link.getAttribute('href')!)
     expect(url.origin + url.pathname).toBe('https://genius.com/search')
     expect([...url.searchParams.keys()]).toEqual(['q'])
-    expect(url.searchParams.get('q')).toBe(`Drake Kendrick Lamar ${title}`)
+    expect(url.searchParams.get('q')).toBe(`Kendrick Lamar ${title}`)
+  })
+
+  it('searches Genius for only the first main artist when there are more', async () => {
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '3-5': THREE_HOPS }))
+    await search(user, DOOM, NIRVANA)
+    const duet = await screen.findByRole('link', { name: 'A Duet op Genius' })
+    expect(new URL(duet.getAttribute('href')!).searchParams.get('q')).toBe('Kendrick Lamar A Duet')
+  })
+
+  it('searches Genius for the title alone when no main artist is credited', async () => {
+    const noMain: PathResponse = {
+      ...ONE_HOP,
+      links: [{ ...ONE_HOP.links[0], credits: [{ role: 'Featuring', names: ['Drake'] }] }],
+    }
+    const user = userEvent.setup()
+    renderApp(fakeApi({ '1-2': noMain }))
+    await search(user, DRAKE, KENDRICK)
+    const link = await screen.findByRole('link', { name: 'Poetic Justice op Genius' })
+    expect(new URL(link.getAttribute('href')!).searchParams.get('q')).toBe('Poetic Justice')
   })
 
   it('links an album as proof to a Genius search for the album, but not a group without a shared track', async () => {
     const albumProof: PathResponse = {
       ...THREE_HOPS,
       links: [
-        { type: 'production', title: 'Madvillainy', credit: 'Producer', others: 0 },
+        {
+          type: 'production',
+          title: 'Madvillainy',
+          credits: [{ names: ['Madvillain'] }, { role: 'Produced by', names: ['Madlib'] }],
+          others: 0,
+        },
         ...THREE_HOPS.links.slice(1),
       ],
     }
@@ -237,7 +281,7 @@ describe('a path', () => {
     await search(user, DOOM, NIRVANA)
     const result = await screen.findByRole('region', { name: 'Resultaat' })
     const album = within(result).getByRole('link', { name: 'Madvillainy op Genius' })
-    expect(new URL(album.getAttribute('href')!).searchParams.get('q')).toBe('MF DOOM Kendrick Lamar Madvillainy')
+    expect(new URL(album.getAttribute('href')!).searchParams.get('q')).toBe('Madvillain Madvillainy')
     const [, , , , , member] = within(result).getAllByRole('listitem')
     expect(within(member).queryByRole('link')).not.toBeInTheDocument()
   })

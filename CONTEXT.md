@@ -48,6 +48,10 @@ _Avoid_: jump, step, degree
 The track shown with a connection as proof that the two artists worked together. For a production credited at album level, the proof is the album.
 _Avoid_: example track, track
 
+**Credits**:
+The lines under the title of a proof track, one per role: the main artists without a label, then "Featuring", "Produced by" and "Co-produced by", then the role of an artist of the hop who is on none of those lines (such as a member's). The names are as printed on the record. Only roles that make a connection are shown; mixing, mastering and the like are not. A group as proof has no credits. In the code one line is a `CreditLine`.
+_Avoid_: roles
+
 **Unofficial release**:
 A release not put out by the artist or the label, such as a bootleg or a leak. Doesn't count.
 _Avoid_: bootleg, illegal pressing

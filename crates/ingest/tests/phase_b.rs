@@ -171,7 +171,16 @@ fn the_proof_track_is_stored_with_master_and_release_for_the_cover() {
             to: 1,
             kind: Kind::Feature,
             title: "Hit".to_owned(),
-            credit: "Featuring".to_owned(),
+            credits: vec![
+                graph::CreditLine {
+                    role: None,
+                    names: vec!["Host".to_owned()],
+                },
+                graph::CreditLine {
+                    role: Some("Featuring".to_owned()),
+                    names: vec!["Guest A".to_owned()],
+                },
+            ],
             album: Some("Single".to_owned()),
             year: Some(2001),
             others: 0,
